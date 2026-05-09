@@ -1,0 +1,25 @@
+%%
+% BIThesis 本科毕业设计论文模板 —— 使用 XeLaTeX 编译 The BIThesis Template for Undergraduate Thesis
+% This file has no copyright assigned and is placed in the Public Domain.
+%%
+
+% 中英文摘要章节
+\begin{abstract}
+在机器人导航、定位和姿态估计中，状态量常包含位姿等李群元素。利用李群结构建模，可以在非线性状态估计中保持更好的几何一致性。不变卡尔曼滤波器（IKF）是处理这类问题的常用框架，但多数实现仍把过程噪声和观测噪声协方差视为已知常量。实际机器人系统并不总满足这一前提：噪声水平会随运动状态和接触条件变化，传感器读数也可能因冲击、打滑等异常扰动偏离高斯模型，进而影响估计精度。
+
+为处理这类不确定噪声，本文在左不变误差滤波框架中引入变分贝叶斯推断。基于学生 $t$ 分布的高斯--逆 Gamma 层次表示，本文将过程侧预测残差和测量侧观测残差写成统一的白化回归形式，并据此构建基于李群的变分滤波器。滤波器通过变分坐标更新在线估计过程侧和测量侧的等效协方差，使预测模型和观测信息的权重随残差自动调整。本文还讨论了变分迭代的收敛性、等效协方差对残差大小的响应，以及过程侧和测量侧协方差比例变化对滤波增益的影响。
+
+在低摩擦打滑条件下的四足机器人仿真实验中，本文将该方法用于基座姿态、速度、位置和足端位置联合估计，并与误差状态扩展卡尔曼滤波器（ESKF）、标准 IKF 以及过程侧、测量侧、双侧变分策略进行比较。实验结果显示，改进不仅出现在位置估计上，也体现在速度和姿态估计中。相对标准 IKF，仅启用过程侧变分的 IKF\_\allowbreak PriorVB 将位置、速度和姿态的均方根误差分别降低 $63.6\%$、$35.2\%$ 和 $55.2\%$；同时启用过程侧和测量侧变分的 IKF\_\allowbreak DualVB 得到最低姿态均方根误差$0.0049\,\mathrm{rad}$。测量侧变分 IKF\_\allowbreak MeasVB 对位置均方根误差的改善有限，说明在该低摩擦打滑场景中，主要误差更可能来自足端滚动引起的预测失配，过程侧自适应更贴合实验工况。该结果表明，将变分噪声自适应机制与李群滤波结合，可以提高机器人在接触不确定和非高斯扰动条件下的状态估计鲁棒性。
+\end{abstract}
+
+% 如需手动控制换行连字符位置，可写 aa\-bb，详见
+% https://bithesis.bitnp.net/faq/hyphen.html
+
+% 英文摘要章节
+\begin{abstractEn}
+In robot navigation, localization, and attitude estimation, the state often contains pose variables that live on Lie groups. Using this structure helps preserve geometric consistency in nonlinear estimation. The Invariant Kalman Filter (IKF) is a natural framework for these problems, but it usually treats the process and measurement noise covariances as fixed and known. Real robotic systems rarely keep this assumption throughout an experiment. Noise levels can change with motion and contact conditions, and sensor readings may be distorted by shocks, slip, or other outliers that depart from the Gaussian model, reducing estimation accuracy.
+
+To handle such uncertain noise, this thesis introduces variational Bayesian inference into a left-invariant error filtering framework. Using the Gaussian--inverse Gamma hierarchical representation of the Student's $t$ distribution, the process prediction residual and the measurement residual are written in a unified whitened regression form, from which a variational filter on Lie groups is derived. The filter updates the equivalent process and measurement covariances through variational coordinate updates, allowing the weights on the prediction model and the measurements to change with the residuals. The thesis also examines convergence of the variational iteration, the response of equivalent covariance to residual magnitude, and the effect of the process-to-measurement covariance ratio on the filtering gain.
+
+The method is tested in a low-friction slipping simulation for quadruped state estimation, where base attitude, velocity, position, and foot positions are estimated jointly. It is compared with the error-state extended Kalman filter (ESKF), the standard IKF, and variational variants applied to the process side, the measurement side, or both sides. The results show improvements not only in position, but also in base velocity and attitude. Compared with the standard IKF, the process-side variant IKF\_\allowbreak PriorVB reduces the position, velocity, and attitude root mean square errors (RMSEs) by $63.6\%$, $35.2\%$, and $55.2\%$, respectively. The dual-side variant IKF\_\allowbreak DualVB obtains the lowest attitude RMSE, $0.0049\,\mathrm{rad}$. The measurement-side variant IKF\_\allowbreak MeasVB brings only limited improvement in position RMSE, suggesting that in this low-friction slipping case the dominant error is closer to prediction mismatch caused by foot-end rolling, so process-side adaptation fits the experiment better. These results show that combining variational noise adaptation with Lie-group filtering can improve the robustness of robot state estimation under contact uncertainty and non-Gaussian disturbances.
+\end{abstractEn}

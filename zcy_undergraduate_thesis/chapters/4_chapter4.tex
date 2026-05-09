@@ -1,0 +1,174 @@
+\chapter{系统仿真}
+
+为验证第三章所提出的基于李群的变分滤波器，本章将算法应用到四足机器人状态估计问题中，并利用包含低摩擦光滑带的仿真数据进行对比实验。与前文的通用推导一致，本章重点考察过程侧变分、测量侧变分以及双侧变分在足端打滑条件下对估计结果的影响。实验组织方式参考多核相关熵不变卡尔曼滤波器（MKCIKF）中腿足机器人实验部分的思路，先给出平台模型和工况设置，再说明算法参数选取，最后通过轨迹和均方根误差（RMSE）指标分析不同算法的性能差异。
+
+\section{四足机器人平台算法应用与模型构建}
+
+实验数据来自四足机器人仿真平台。机器人沿 $x$ 方向以 $0.2\,\mathrm{m/s}$ 的初始速度运动，仿真场景在 $x=2,4,6,8\,\mathrm{m}$ 处设置低摩擦光滑带，光滑带尺寸为 $0.2\,\mathrm{m}\times16\,\mathrm{m}\times0.05\,\mathrm{m}$。光滑带在 $x$ 方向的摩擦系数为 $0.7$，在 $y$ 方向的摩擦系数为 $0.055$，因此机器人经过这些区域时容易产生侧向打滑。数据总时长为 $44.303\,\mathrm{s}$，滤波程序取前 $37.0\,\mathrm{s}$ 进行估计和误差统计，采样周期为 $\Delta t=0.001\,\mathrm{s}$。
+% 光滑带位置和尺寸来自 Data/0.2/readme.txt 第3行；摩擦系数来自 Data/0.2/readme.txt 第5行；初始速度来自 Data/0.2/readme.txt 第7行；总时长来自 Data/0.2/readme.txt 第9行；滤波时长和采样周期来自 LIEKF_Vel_Fun.m 第141--143行。
+
+滤波器使用的传感器输入包括 IMU 加速度、IMU 角速度、四个足端相对基座的位置、足端角速度以及接触状态。程序从数据文件中读取 IMU 第 $2$--$4$ 列作为加速度，第 $5$--$7$ 列作为角速度；从腿部数据中读取四个足端的相对位置、足端角速度和接触状态。所有对比算法使用同一组数据、同一组接触状态和同一组前向运动学观测，因此结果差异主要来自滤波结构和协方差自适应策略本身。
+% IMU、真实位置、真实速度读取来自 LIEKF_Vel_Fun.m 第49--55行；四足端位置、角速度和接触状态读取来自 LIEKF_Vel_Fun.m 第57--76行。
+
+在左不变滤波平台中，状态变量由基座姿态、速度、位置和四个足端位置组成，写为
+\begin{equation}
+X_k=
+\begin{bmatrix}
+R_k&v_k&p_k&d_{0,k}&d_{1,k}&d_{2,k}&d_{3,k}
+\end{bmatrix},
+\qquad
+\theta_k=
+\begin{bmatrix}
+b_{a,k}^{\top}&b_{g,k}^{\top}
+\end{bmatrix}^{\top},
+\label{eq:chap4_state}
+\end{equation}
+其中 $R_k\in SO(3)$ 为基座姿态，$v_k,p_k\in\mathbb R^3$ 分别为基座速度和位置，$d_{j,k}\in\mathbb R^3$ 为第 $j$ 个足端在世界坐标系下的位置，$b_{a,k}$ 和 $b_{g,k}$ 分别为加速度计偏置和陀螺仪偏置。相应误差状态排列为
+\begin{equation}
+\xi_k=
+\begin{bmatrix}
+\delta\phi_k^\top&
+\delta p_k^\top&
+\delta v_k^\top&
+\delta b_{a,k}^\top&
+\delta b_{g,k}^\top&
+\delta d_{0,k}^\top&
+\delta d_{1,k}^\top&
+\delta d_{2,k}^\top&
+\delta d_{3,k}^\top
+\end{bmatrix}^{\top}\in\mathbb R^{27}.
+\label{eq:chap4_error_state}
+\end{equation}
+% 状态矩阵构造来自 src/construct_state_Vel.m 第1--10行；误差状态维数和基座/测量维数来自 LIEKF_Vel_Fun.m 第78--81行；误差状态顺序来自 src/predict_state_liekf_vel.m 第39--40行。
+
+预测阶段由 IMU 积分给出基座姿态、速度和位置传播。设 IMU 测得角速度和加速度分别为 $\tilde\omega_k$ 和 $\tilde a_k$，重力向量为 $g$，则程序采用
+\begin{align}
+R_{k+1}&=R_k\exp\left(\left((\tilde\omega_k-b_{g,k})\Delta t\right)^\wedge\right),\label{eq:chap4_predict_R}\\
+v_{k+1}&=v_k+g\Delta t+R_k(\tilde a_k-b_{a,k})\Delta t,\label{eq:chap4_predict_v}\\
+p_{k+1}&=p_k+v_k\Delta t+\frac{1}{2}g\Delta t^2
++\frac{1}{2}R_k(\tilde a_k-b_{a,k})\Delta t^2 .\label{eq:chap4_predict_p}
+\end{align}
+IMU 相关名义过程噪声按固定协方差给定，陀螺仪噪声标准差为 $0.002$，加速度计噪声标准差为 $0.04$，陀螺仪偏置和加速度计偏置的噪声标准差均为 $0.001$，并统一乘以 $10^{-4}$ 的缩放因子构造 $Q_g,Q_a,Q_{bg},Q_{ba}$。该传播方式与第二章中左不变误差建模保持一致，即姿态更新仍通过指数映射在 $SO(3)$ 上完成，而位置、速度和偏置误差进入李代数线性化空间。
+% IMU 传播公式来自 src/predict_state_liekf_vel.m 第7--16行；重力 g=[0,0,-9.8]^T 来自 LIEKF_Vel_Fun.m 第167行；IMU 噪声标准差和 noise_scale 来自 LIEKF_Vel_Fun.m 第83--87行；Q 矩阵构造来自 LIEKF_Vel_Fun.m 第98--101行。
+
+足端位置采用 rolling 模型进行预测。设第 $j$ 条腿的接触状态为 $c_{j,k}\in\{0,1\}$，足端角速度为 $\omega_{j,k}^{f}$，足端 rolling 等效向量为 $r_f$，则
+\begin{equation}
+u_{j,k}^{b}
+=c_{j,k}\left((\omega_{j,k}^{f})^\wedge r_f\right),
+\qquad
+\dot d_{j,k}=R_{k+1}u_{j,k}^{b},
+\qquad
+d_{j,k+1}=d_{j,k}+\dot d_{j,k}\Delta t .
+\label{eq:chap4_foot_rolling}
+\end{equation}
+足端接触过程噪声标准差取 $0.05\times0.5$，并同样乘以 $10^{-4}$ 的缩放因子构造足端过程噪声块。当某一足端处于摆动态时，程序对该足端位置过程噪声加入 $10^4I_3$ 的松弛项，使摆动态足端位置不会对基座状态形成过强约束。这一点对打滑场景尤为重要，因为足端接触约束一旦失效，继续强信任足端 rolling 预测会把错误的足端传播结果传递到基座位置和速度估计中。
+% 足端 rolling 预测来自 src/predict_state_liekf_vel.m 第18--37行；contact_noise_std 来自 LIEKF_Vel_Fun.m 第88行；Qco 构造来自 LIEKF_Vel_Fun.m 第102行；摆动态松弛项 1e4*I 来自 src/predict_state_liekf_vel.m 第65--73行。
+
+测量更新使用腿部前向运动学给出的足端相对基座位置。对第 $j$ 个足端，预测测量写为
+\begin{equation}
+\hat y_{j,k}=R_k^\top(d_{j,k}-p_k),
+\label{eq:chap4_measurement}
+\end{equation}
+实际测量 $y_{j,k}$ 来自腿部运动学数据，残差为
+\begin{equation}
+r_{j,k}=y_{j,k}-\hat y_{j,k}.
+\end{equation}
+在左不变误差线性化下，该残差的一阶近似为
+\begin{equation}
+r_{j,k}
+\approx
+-\hat y_{j,k}^{\wedge}\delta\phi_k+\delta p_k-\delta d_{j,k}+n_{j,k}.
+\label{eq:chap4_linear_measure}
+\end{equation}
+四个足端测量堆叠后得到 $12$ 维观测方程，其观测矩阵 $H_k$ 由式~\eqref{eq:chap4_linear_measure} 的四个足端块组成。编码器噪声标准差取 $\mathrm{deg2rad}(0.8)$，前向运动学位置噪声标准差取 $0.06$，并统一乘以 $10^{-4}$ 的缩放因子构造 $Q_e$ 和 $N_p$，名义测量协方差为
+\begin{equation}
+R_k=
+\operatorname{blkdiag}(Q_e+N_p,Q_e+N_p,Q_e+N_p,Q_e+N_p).
+\label{eq:chap4_measure_cov}
+\end{equation}
+% 前向运动学预测、残差和 H 矩阵来自 src/build_measurement_leftinv_vel.m 第18--29行；encoder_noise_std 和 forward_kinematics_std 来自 LIEKF_Vel_Fun.m 第89--96行；Qe 和 Np 构造来自 LIEKF_Vel_Fun.m 第103--104行；测量协方差块来自 src/build_measurement_leftinv_vel.m 第31--32行。
+
+本章比较五种算法。ESKF 表示误差状态扩展卡尔曼滤波器基线；IKF 表示不变卡尔曼滤波器基线，并关闭过程侧和测量侧变分贝叶斯（VB）更新；IKF\_\allowbreak PriorVB、IKF\_\allowbreak MeasVB 和 IKF\_\allowbreak DualVB 分别表示仅启用过程侧 VB、仅启用测量侧 VB、同时启用过程侧和测量侧 VB。三种 VB 算法均使用式~\eqref{eq:chap3_weight_student} 所示的学生 $t$ 型精度权重，并通过式~\eqref{eq:chap3_effective_cov} 将权重转换为滤波更新中的等效协方差。
+% IKF 对应 IKF_Fun.m 第15--40行；ESKF 对应 ESKF_Fun.m 第1--2行；三种 VB 启用方式来自 Compare_Vel.m 第75--91行。
+
+\section{仿真结果对比与分析}
+
+\subsection{算法参数选取}
+
+五种算法使用相同的数据输入、相同的采样周期和相同的名义噪声模型。ESKF 作为误差状态扩展卡尔曼滤波器基线；IKF 作为不变卡尔曼滤波器基线，采用 $27$ 维左不变状态，但关闭过程侧和测量侧 VB，因此对应固定协方差的几何滤波基线。IKF\_\allowbreak PriorVB 在 IKF 的基础上只启用过程侧变分，其过程侧遗忘因子取
+\begin{equation}
+\rho_p=
+\begin{bmatrix}
+\mathbf 1_{15}^{\top}&0.935\mathbf 1_{12}^{\top}
+\end{bmatrix}^{\top},
+\qquad
+\nu_p=
+\begin{bmatrix}
+10^{10}\mathbf 1_{15}^{\top}&\mathbf 1_{12}^{\top}
+\end{bmatrix}^{\top}.
+\label{eq:chap4_prior_vb_param}
+\end{equation}
+其中前 $15$ 维对应基座姿态、位置、速度和惯性测量偏置，较大的自由度使其近似固定协方差；后 $12$ 维对应四个足端位置，采用较小自由度和遗忘因子，使过程侧足端不确定性能够随残差变化而自适应调整。
+% rhop_liekf 和 nu_p_liekf 来自 Compare_Vel.m 第59--60行；PriorVB 启用方式来自 Compare_Vel.m 第75--79行。
+
+IKF\_\allowbreak MeasVB 只启用测量侧变分，IKF\_\allowbreak DualVB 同时启用过程侧和测量侧变分。为了保证二者的测量侧参数具有可比性，本文统一取
+\begin{equation}
+\rho_r=0.95\mathbf 1_{12},\qquad
+\nu_r=50\mathbf 1_{12}.
+\label{eq:chap4_meas_vb_param}
+\end{equation}
+这一设置使测量侧具有一定自适应能力，但不会过度削弱前向运动学观测。对于 IKF\_\allowbreak DualVB，过程侧参数仍采用式~\eqref{eq:chap4_prior_vb_param}，测量侧参数采用式~\eqref{eq:chap4_meas_vb_param}。因此，IKF\_\allowbreak PriorVB、IKF\_\allowbreak MeasVB 和 IKF\_\allowbreak DualVB 分别对应第 3.4 节中单侧过程自适应、单侧测量自适应和双侧相对权重调整三种情况。
+% MeasVB 的 rho_r=0.95 和 nu_r=50 来自 Compare_Vel.m 第81--85行；DualVB 的 rho_r=0.95 和 nu_r=50 来自 Compare_Vel.m 第87--91行。
+
+\subsection{轨迹与 RMSE 对比}
+
+本文使用基座位置、速度和姿态欧拉角的 RMSE 作为评价指标。以位置为例，第 $q$ 个坐标方向的 RMSE 定义为
+\begin{equation}
+\mathrm{RMSE}_{p,q}
+=
+\sqrt{\frac{1}{N}\sum_{k=1}^{N}
+\left(\hat p_{q,k}-p_{q,k}^{\mathrm{true}}\right)^2},
+\qquad q\in\{x,y,z\}.
+\label{eq:chap4_rmse_def}
+\end{equation}
+表中给出的综合指标为三个方向 RMSE 的二范数。
+% RMSE 单轴计算来自 src/compute_rmse.m 第1--3行；综合 RMSE 二范数计算来自 Compare_Vel.m 第234--238行。
+
+图~\ref{fig:chap4_five_algorithm_trajectory} 给出了五种算法在水平面内的轨迹对比。可以看出，在经过低摩擦光滑带后，不同算法的横向漂移和轨迹闭合程度出现明显差异。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.86\linewidth]{images/chapter4_five_algorithm_trajectory.pdf}
+    \caption{五种算法的基座水平轨迹估计结果对比}
+    \label{fig:chap4_five_algorithm_trajectory}
+\end{figure}
+% 轨迹图 chapter4_five_algorithm_trajectory.pdf 由 ESKF、IKF、IKF_PriorVB、IKF_MeasVB 和 IKF_DualVB 五种算法结果生成；参数来自 Compare_Vel.m 第67--91行。
+
+\begin{table}[htbp]
+    \centering
+    \caption{五种算法的基座状态估计整体 RMSE 对比}\label{tab:chap4_rmse_five}
+    \begin{tabular}{lccc}\toprule
+        算法 & 位置 RMSE/m & 速度 RMSE/(m\,/s) & 姿态 RMSE/rad \\ \midrule
+        ESKF & 0.2309 & 0.0298 & 0.0159 \\ % ESKF 调用来自 Compare_Vel.m 第95--96行；本次按 Compare_Vel.m 参数重跑得到。
+        IKF & 0.2399 & 0.0298 & 0.0145 \\ % IKF 调用来自 Compare_Vel.m 第108--110行；本次按 Compare_Vel.m 参数重跑得到。
+        IKF\_PriorVB & 0.0873 & 0.0193 & 0.0065 \\ % PriorVB 调用来自 Compare_Vel.m 第116--118行；本次按 Compare_Vel.m 参数重跑得到。
+        IKF\_MeasVB & 0.2163 & 0.0252 & 0.0063 \\ % MeasVB 调用来自 Compare_Vel.m 第120--122行；本次按 Compare_Vel.m 参数重跑得到。
+        IKF\_DualVB & 0.1246 & 0.0367 & 0.0049 \\ % DualVB 调用来自 Compare_Vel.m 第124--126行；测量侧 rho_r=0.95 来自 Compare_Vel.m 第87--91行；本次重跑得到。
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+从表~\ref{tab:chap4_rmse_five} 可以看到，在不引入变分机制时，ESKF 和 IKF 的位置 RMSE 分别为 $0.2309\,\mathrm{m}$ 和 $0.2399\,\mathrm{m}$，二者都容易受到低摩擦打滑的影响。IKF\_PriorVB 的位置 RMSE 降低到 $0.0873\,\mathrm{m}$，说明仅对足端过程侧方向进行自适应调整即可显著改善位置估计。IKF\_MeasVB 的位置 RMSE 为 $0.2163\,\mathrm{m}$，虽然姿态 RMSE 降低到 $0.0063\,\mathrm{rad}$，但位置改善有限。IKF\_DualVB 的位置 RMSE 为 $0.1246\,\mathrm{m}$，优于固定协方差的 ESKF 和 IKF，同时姿态 RMSE 降低到 $0.0049\,\mathrm{rad}$，是五种算法中姿态误差最小的一组。
+
+\subsection{结果分析}
+
+上述结果的关键原因在于，本文仿真中的打滑首先破坏的是足端 rolling 预测过程，而不是前向运动学测量本身。由式~\eqref{eq:chap4_foot_rolling} 可知，足端状态预测依赖接触状态和足端角速度。当机器人经过低摩擦光滑带时，实际足端相对地面的运动不再满足理想 rolling 约束，此时预测模型会低估足端位置传播的不确定性。若滤波器继续强信任该预测，就会把失配的足端状态带入基座状态估计。因此，在该类打滑工况下，更合理的策略是相对降低对预测传播的信任，并提高对仍然可靠的前向运动学测量的信任。
+
+这一现象与第三章的协方差自适应机制直接对应。由式~\eqref{eq:chap3_weight_student} 和式~\eqref{eq:chap3_effective_cov} 可知，变分更新根据白化残差调整精度权重，并将其转化为等效协方差。命题~\ref{prop:chap3_cov_monotonicity} 进一步说明，残差二阶矩越大，相应方向的等效协方差越大。对于本文的足端打滑场景，过程侧足端预测残差增大后，IKF\_PriorVB 会放大足端相关方向的过程侧等效协方差，从而降低对 rolling 预测的信任。由于测量侧前向运动学仍能提供有效几何约束，滤波增益会相对更依赖测量修正，这正是 IKF\_PriorVB 位置 RMSE 明显降低的理论基础。
+
+相反，IKF\_MeasVB 只对测量侧进行变分更新。当足端测量残差增大时，测量侧等效协方差会被放大，滤波器会降低对前向运动学观测的信任。对于本文这种“预测模型因打滑失配、测量仍可提供约束”的场景，这一方向并不符合主要误差来源，因此 IKF\_MeasVB 的位置 RMSE 仍为 $0.2163\,\mathrm{m}$，明显高于 IKF\_PriorVB。换言之，测量侧 VB 本身并不一定带来位置精度提升，其效果取决于异常残差主要来自测量侧还是过程侧。
+
+IKF\_DualVB 的结果进一步支撑了第 3.4 节的分析。定理~\ref{thm:chap3_relative_gain} 和式~\eqref{eq:chap3_ratio_gain} 表明，当过程侧和测量侧同时缩放时，滤波增益主要取决于二者在观测子空间中的相对比例，而不是某一侧协方差的绝对大小。本文中 IKF\_DualVB 的测量侧遗忘因子与 IKF\_MeasVB 一致，均取 $\rho_r=0.95$。因此，双侧变分一方面通过过程侧 VB 放大足端预测不确定性，降低对打滑时 rolling 预测的信任；另一方面也通过测量侧 VB 放大部分测量残差方向的等效协方差，从而削弱一部分前向运动学修正。其位置 RMSE 介于 IKF\_PriorVB 和 IKF\_MeasVB 之间，说明双侧变分的效果并不是单侧效果的简单叠加，而取决于过程侧和测量侧等效协方差的相对比例。这一结果正好与第 3.4 节关于 $\rho_k=\beta_k/\alpha_k$ 的讨论相呼应。
+% IKF_DualVB 的 rho_r=0.95 来自 Compare_Vel.m 第87--91行；相对增益理论引用自第3章 thm:chap3_relative_gain 和 eq:chap3_ratio_gain。
+
+综合来看，低摩擦打滑场景中的主要矛盾是接触 rolling 预测失配。因此，能够在足端过程侧方向自适应放大不确定性的 IKF\_PriorVB 具有最低的位置误差；只调整测量侧协方差的 IKF\_MeasVB 会削弱仍然可靠的前向运动学观测，位置精度改善有限；同时进行过程侧和测量侧变分的 IKF\_DualVB 则体现了第 3.4 节所分析的相对权重效应，在位置估计上仍明显优于固定协方差滤波，并在姿态估计上取得最低 RMSE。五种算法的轨迹和 RMSE 对比说明，第三章提出的协方差自适应机制在四足机器人状态估计平台上具有明确的物理解释和实验支撑。

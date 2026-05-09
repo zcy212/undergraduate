@@ -1,0 +1,617 @@
+\chapter{算法推导}
+
+本章在第二章所介绍的矩阵李群、多传感器不变卡尔曼滤波器以及学生 $t$ 分布层次表示的基础上，推导一种基于李群的变分滤波器。与传统 IKF 假设过程噪声协方差和测量噪声协方差已知且固定不同，本章将过程噪声和各传感器测量噪声均视为时变噪声，并在李代数误差空间中建立统一的增广白化回归模型。在此基础上，通过学生 $t$ 分布的高斯--逆 Gamma 层次表示和变分贝叶斯（VB）坐标更新，得到过程侧和测量侧的自适应等效协方差。
+
+\section{系统模型}
+
+
+
+我们沿用第二章中的系统状态方程和多传感器观测模型：
+\begin{align}
+X_k &= f(X_{k-1},u_k)\exp(w_k^\wedge),
+\label{eq:chap3_state_model}\\
+Y_k^i &= X_k b^i+v_k^i,\qquad i=1,\ldots,d.
+\label{eq:chap3_measure_model}
+\end{align}
+为描述实际系统中噪声随时间变化的情况，不再假设协方差为常值，而是采用时变高斯噪声模型：
+\begin{equation}
+w_k\sim\mathcal{N}(0,\bar{Q}_k),\qquad
+v_k^i\sim\mathcal{N}(0,\bar{R}_k^i),\quad i=1,\ldots,d.
+\label{eq:chap3_time_varying_noise}
+\end{equation}
+其中 $\bar{Q}_k$ 和 $\bar{R}_k^i$ 是时变正定协方差矩阵，并且满足
+\begin{equation}
+\bar{Q}_k=\bar{Q}_k^\top\succ0,\qquad \bar{R}_k^i=(\bar{R}_k^i)^\top\succ0,\quad i=1,\ldots,d.
+\end{equation}
+同时假设过程噪声与各传感器测量噪声相互独立，不同传感器噪声之间也相互独立。在复杂环境下，$\bar{Q}_k$ 和 $\bar{R}_k^i$ 通常不能由先验精确给出。比如，模型误差、接触状态变化或外部扰动会改变过程噪声统计，而传感器遮挡、冲击、打滑和量测精度变化等因素会改变不同测量通道的噪声统计。由第二章中的左不变新息线性化结果~\eqref{z}可知，第 $i$ 个传感器的测量噪声经左不变变换后可写为
+\begin{equation}
+\bar{q}_k^i=\hat X_{k|k-1}^{-1}v_k^i.
+\end{equation}
+将所有传感器的新息、观测矩阵和测量噪声项堆叠，得到时变噪声情形下的整体新息方程
+\begin{equation}
+z_k=H_k\xi_{k|k-1}+\bar{q}_k,\qquad
+\bar{q}_k=
+\begin{bmatrix}
+\bar{q}_k^1\\
+\vdots\\
+\bar{q}_k^d
+\end{bmatrix},
+\qquad
+\bar{q}_k\sim\mathcal{N}(0,\bar{R}_k).
+\label{eq:chap3_stacked_innovation}
+\end{equation}
+其中 $\bar{R}_k=\mathbb{E}[\bar{q}_k\bar{q}_k^\top]$，并且
+\begin{equation}
+\bar{R}_k=
+\operatorname{blkdiag}\!\left(
+\hat X_{k|k-1}^{-1}\bar{R}_k^1\hat X_{k|k-1}^{-\top},
+\ldots,
+\hat X_{k|k-1}^{-1}\bar{R}_k^d\hat X_{k|k-1}^{-\top}
+\right).
+\label{eq:chap3_stacked_R}
+\end{equation}
+
+\section{算法推导}
+为了统一处理过程侧误差和测量侧噪声残差，将预测误差方程和新息方程~\eqref{eq:chap3_stacked_innovation} 写成增广线性形式：
+\begin{equation}
+\begin{bmatrix}
+0\\
+z_k
+\end{bmatrix}
+=
+\begin{bmatrix}
+\mathrm{I}\\
+H_k
+\end{bmatrix}\xi_{k|k-1}+\nu_k,
+\qquad
+\nu_k=
+\begin{bmatrix}
+-\xi_{k|k-1}\\
+\bar{q}_k
+\end{bmatrix}.
+\label{eq:chap3_augmented_model}
+\end{equation}
+由于预测误差和测量噪声相互独立，有
+\begin{equation}
+\mathbb{E}[\nu_k\nu_k^\top]
+=
+\begin{bmatrix}
+P_{k|k-1}& 0\\
+0 & \bar{R}_k
+\end{bmatrix}
+=
+\begin{bmatrix}
+    B_xB_x^\top&0\\
+    0&B_yB_y^\top
+\end{bmatrix}
+=B_kB_k^\top,
+\label{eq:chap3_augmented_cov}
+\end{equation}
+其中$B_k=\operatorname{blkdiag}(B_x,B_y)$，$B_x$和$B_y$是相应协方差块的Cholesky因子。
+对~\eqref{eq:chap3_augmented_model}的两边左乘 $B_k^{-1}$，可得白化回归模型
+\begin{equation}
+D_k=W_k\xi_{k|k-1}+e_k,
+\label{eq:chap3_whitened_regression}
+\end{equation}
+其中
+\begin{equation}
+D_k=B_k^{-1}
+\begin{bmatrix}
+0\\
+z_k
+\end{bmatrix},
+\qquad
+W_k=B_k^{-1}
+\begin{bmatrix}
+\mathrm{I}\\
+H_k
+\end{bmatrix},
+\qquad
+e_k=B_k^{-1}\nu_k.
+\label{eq:chap3_augmented_def}
+\end{equation}
+若 $\bar{Q}_k$ 和 $\bar{R}_k$ 与真实误差统计完全匹配，则 $\mathbb{E}[e_ke_k^\top]=\mathrm{I}$。反之，若某些白化残差分量显著偏离标准高斯假设，则说明对应方向存在时变噪声协方差失配。我们在固定的 Cholesky 基底下，对协方差的对角方差分量引入逆 Gamma 层次模型。
+
+将 $e_k$ 分成过程侧和测量侧两部分：
+\begin{equation}
+e_k=
+\begin{bmatrix}
+e_x\\
+e_y
+\end{bmatrix},
+\qquad
+e_x=-B_x^{-1}\xi_{k|k-1},\quad
+e_y=B_y^{-1}(z_k-H_k\xi_{k|k-1}).
+\label{e_x}
+\end{equation}
+这里 $e_x\in\mathbb{R}^{n}$，$e_y\in\mathbb{R}^{m}$。记 $e_{x,i}$ 和 $e_{y,j}$ 分别为 $e_x$ 和 $e_y$ 的第 $i$ 个、第 $j$ 个分量；当需要强调采样时刻时，分别写为 $e_{x,i,k}$ 和 $e_{y,j,k}$。由式~\eqref{eq:chap3_stacked_innovation} 可知，$z_k-H_k\xi_{k|k-1}=\bar{q}_k$，因此 $e_y$ 是测量侧噪声残差 $\bar{q}_k$ 对应的白化形式。
+
+令
+\begin{equation}
+\lambda_{Q,k}=(\lambda_{Q,k,1},\ldots,\lambda_{Q,k,n}),\qquad
+\lambda_{R,k}=(\lambda_{R,k,1},\ldots,\lambda_{R,k,m}),
+\end{equation}
+并记
+\begin{equation}
+\Lambda_{Q,k}=\operatorname{diag}(\lambda_{Q,k,1},\ldots,\lambda_{Q,k,n}),\qquad
+\Lambda_{R,k}=\operatorname{diag}(\lambda_{R,k,1},\ldots,\lambda_{R,k,m}).
+\end{equation}
+其中 $\lambda_{Q,k,i}>0$ 表示过程侧预测误差协方差在 $B_x$ 基底下第 $i$ 个方向的对角方差分量，$\lambda_{R,k,j}>0$ 表示整体测量协方差在 $B_y$ 基底下第 $j$ 个方向的对角方差分量。设
+\begin{equation}
+\lambda_{Q,k,i}\sim
+\mathrm{Inv\text{-}Gam}\left(
+\frac{\nu_{Q,i}}{2},\frac{\nu_{Q,i}\tau_{Q,i}^{2}}{2}
+\right),
+\qquad
+\lambda_{R,k,j}\sim
+\mathrm{Inv\text{-}Gam}\left(
+\frac{\nu_{R,j}}{2},\frac{\nu_{R,j}\tau_{R,j}^{2}}{2}
+\right).
+\label{eq:chap3_lambda_tau_prior}
+\end{equation}
+这里 $\nu_{Q,i},\nu_{R,j}$ 为自由度，$\tau_{Q,i}^{2},\tau_{R,j}^{2}$ 为先验尺度参数。自由度 $\nu$ 控制厚尾程度，尺度参数 $\tau^2$ 给出先验方差水平。自由度越小，协方差对角分量对异常残差的自适应越明显；自由度趋于无穷时，模型逐渐退化为固定协方差的高斯模型。给定这些对角方差分量后，过程侧和测量侧的协方差模型写为
+\begin{equation}
+P(\lambda_{Q,k})=B_x\Lambda_{Q,k}B_x^\top,\qquad
+R(\lambda_{R,k})=B_y\Lambda_{R,k}B_y^\top.
+\label{eq:chap3_lambda_cov_model}
+\end{equation}
+当 $\Lambda_{Q,k}=\mathrm{I}$ 且 $\Lambda_{R,k}=\mathrm{I}$ 时，式~\eqref{eq:chap3_lambda_cov_model} 退化为名义协方差 $P_{k|k-1}$ 和 $\bar R_k$。
+
+由式~\eqref{e_x} 可得
+\begin{equation}
+\xi_{k|k-1}=-B_xe_x,\qquad
+z_k=H_k\xi_{k|k-1}+B_ye_y.
+\end{equation}
+因此，给定 $\lambda_{Q,k}$ 和 $\lambda_{R,k}$ 时，状态先验和测量似然为
+\begin{equation}
+\xi_{k|k-1}\mid \lambda_{Q,k}\sim
+\mathcal{N}\left(0,B_x\Lambda_{Q,k}B_x^\top\right),
+\qquad
+z_k\mid\xi_{k|k-1},\lambda_{R,k}\sim
+\mathcal{N}\left(H_k\xi_{k|k-1},B_y\Lambda_{R,k}B_y^\top\right).
+\label{eq:chap3_state_likelihood_hierarchical}
+\end{equation}
+等价地，其对数密度中与 $\lambda_{Q,k},\lambda_{R,k}$ 和 $\xi_{k|k-1}$ 有关的部分可写成白化误差形式
+\begin{equation}
+\log p(\xi_{k|k-1}\mid \lambda_{Q,k})
+=-\frac{1}{2}\sum_{i=1}^{n}
+\left(\log \lambda_{Q,k,i}+\frac{e_{x,i}^{2}}{\lambda_{Q,k,i}}\right)
++\mathrm{const},
+\label{eq:chap3_prior_log_whitened}
+\end{equation}
+\begin{equation}
+\log p(z_k\mid\xi_{k|k-1},\lambda_{R,k})
+=-\frac{1}{2}\sum_{j=1}^{m}
+\left(\log \lambda_{R,k,j}+\frac{e_{y,j}^{2}}{\lambda_{R,k,j}}\right)
++\mathrm{const}.
+\label{eq:chap3_likelihood_log_whitened}
+\end{equation}
+这里的常数项包含 $B_x$ 和 $B_y$ 的行列式，与待更新的变分因子无关。
+
+由此，后验推断所需的联合密度为
+\begin{equation}
+\begin{split}
+p(\xi_{k|k-1},z_k,\lambda_{Q,k},\lambda_{R,k})
+&=
+p(\xi_{k|k-1}\mid \lambda_{Q,k})p(z_k\mid \xi_{k|k-1},\lambda_{R,k})
+\prod_{i=1}^{n}p(\lambda_{Q,k,i})
+\prod_{j=1}^{m}p(\lambda_{R,k,j}) .
+\end{split}
+\label{eq:chap3_joint_density}
+\end{equation}
+由于精确后验 $p(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k}\mid z_k)$ 通常难以直接计算，本文采用平均场变分近似
+\begin{equation}
+q(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k})
+=q(\xi_{k|k-1})\prod_{i=1}^{n}q(\lambda_{Q,k,i})
+\prod_{j=1}^{m}q(\lambda_{R,k,j}).
+\label{eq:chap3_mean_field}
+\end{equation}
+这里的变分对象包括状态预测误差后验 $q(\xi_{k|k-1})$，以及过程侧和测量侧协方差对角方差分量的后验 $q(\lambda_{Q,k,i})$、$q(\lambda_{R,k,j})$。因此，本文的变分目标可以理解为同时估计状态误差分布和两侧协方差的对角方差分量，而不是对完整矩阵 $\bar Q_k$、$\bar R_k$ 直接建立矩阵值后验。下文中 $\mathbb E_q[\cdot]$ 表示对平均场分布 $q(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k})$ 取期望；若只涉及某一因子，则在下标中显式写出对应的分布。证据下界（ELBO）定义为
+\begin{equation}
+\begin{split}
+\mathcal{L}(q)
+&=\mathbb{E}_{q}\left[\log p(\xi_{k|k-1},z_k,\lambda_{Q,k},\lambda_{R,k})\right]
+-\mathbb{E}_{q}\left[\log q(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k})\right]  \\
+&=\mathbb{E}_{q}\left[\log p(\xi_{k|k-1},z_k,\lambda_{Q,k},\lambda_{R,k})\right]
+-\mathbb{E}_{q}\left[\log q(\xi_{k|k-1})\right] \\
+&\quad
+-\sum_{i=1}^{n}\mathbb{E}_{q}\left[\log q(\lambda_{Q,k,i})\right]
+-\sum_{j=1}^{m}\mathbb{E}_{q}\left[\log q(\lambda_{R,k,j})\right].
+\end{split}
+\label{eq:chap3_elbo}
+\end{equation}
+
+
+平均场变分推断采用坐标上升更新。若 $\eta_i$ 表示某一个待更新的变分因子，$q_{-i}$ 表示除该因子以外的其他因子，则固定 $q_{-i}$ 后，使 ELBO 取最大值的因子满足
+\begin{equation}
+\log q_i^*(\eta_i)
+=\mathbb{E}_{q_{-i}}\left[
+\log p(\xi_{k|k-1},z_k,\lambda_{Q,k},\lambda_{R,k})
+\right]+\mathrm{const}.
+\label{eq:chap3_coordinate_update}
+\end{equation}
+对过程侧第 $i$ 个协方差对角方差分量 $\lambda_{Q,k,i}$，由式~\eqref{eq:chap3_prior_log_whitened} 和式~\eqref{eq:chap3_lambda_tau_prior} 得
+\begin{equation}
+\log q^*(\lambda_{Q,k,i})
+=\mathbb{E}_{q(\xi_{k|k-1})}\left[
+\log p(e_{x,i}\mid \lambda_{Q,k,i})+\log p(\lambda_{Q,k,i})
+\right]+\mathrm{const}.
+\end{equation}
+其中
+\begin{align}
+    \log p(e_{x,i}\mid \lambda_{Q,k,i})
+&=-\frac{1}{2}\log \lambda_{Q,k,i}-\frac{e_{x,i}^2}{2\lambda_{Q,k,i}}+\mathrm{const},
+\\
+\log p(\lambda_{Q,k,i})
+&=-(\frac{\nu_{Q,i}}{2}+1)\log \lambda_{Q,k,i}-\frac{{\nu_{Q,i}\tau_{Q,i}^{2}}}{2\lambda_{Q,k,i}}+\mathrm{const}.
+\end{align}
+代入后可得
+\begin{equation}
+\begin{split}
+\log q^*(\lambda_{Q,k,i})
+&= -\left(\frac{\nu_{Q,i}}{2}+\frac{3}{2}\right)\log \lambda_{Q,k,i}
+-\frac{{\nu_{Q,i}\tau_{Q,i}^{2}}+\mathbb{E}_{q(\xi_{k|k-1})}[e_{x,i}^{2}]}{2\lambda_{Q,k,i}}
++\mathrm{const}.
+\end{split}
+\end{equation}
+这说明 $\lambda_{Q,k,i}$ 的最优变分因子仍为逆 Gamma 分布：
+\begin{equation}
+q^*(\lambda_{Q,k,i})
+=
+\mathrm{Inv\text{-}Gam}\left(
+\frac{\nu_{Q,i}+1}{2},
+\frac{\nu_{Q,i}\tau_{Q,i}^{2}+\mathbb{E}_{q(\xi_{k|k-1})}[e_{x,i}^{2}]}{2}
+\right).
+\label{eq:chap3_q_lambda_Q}
+\end{equation}
+同理可得
+\begin{equation}
+q^*(\lambda_{R,k,j})
+=
+\mathrm{Inv\text{-}Gam}\left(\frac{\nu_{R,j}+1}{2}
+,
+\frac{\nu_{R,j}\tau_{R,j}^{2}+\mathbb{E}_{q(\xi_{k|k-1})}[e_{y,j}^{2}]}{2}
+\right).
+\label{eq:chap3_q_lambda_R}
+\end{equation}
+
+进一步考察 $\xi_{k|k-1}$ 的坐标更新。固定 $q(\lambda_{Q,k})$ 和 $q(\lambda_{R,k})$ 后，将式~\eqref{eq:chap3_prior_log_whitened} 和式~\eqref{eq:chap3_likelihood_log_whitened} 中依赖 $\xi_{k|k-1}$ 的部分取期望，得到
+\begin{equation}
+\begin{split}
+\mathbb{E}_{q(\lambda_{Q,k})q(\lambda_{R,k})}
+[\log p(\xi_{k|k-1},z_k\mid \lambda_{Q,k},\lambda_{R,k})]
+&=
+-\frac{1}{2}\sum_{i=1}^{n}\mathbb{E}_{q(\lambda_{Q,k,i})}[\lambda_{Q,k,i}^{-1}]e_{x,i}^{2}\\
+&\quad
+-\frac{1}{2}\sum_{j=1}^{m}\mathbb{E}_{q(\lambda_{R,k,j})}[\lambda_{R,k,j}^{-1}]e_{y,j}^{2}
++\mathrm{const}.
+\end{split}
+\label{eq:chap3_expected_quadratic_sum}
+\end{equation}
+由此可见，滤波更新中真正进入二次型的是协方差对角方差分量倒数的期望。定义
+\begin{equation}
+C_{x,i}=\mathbb{E}_{q(\lambda_{Q,k,i})}\left[\lambda_{Q,k,i}^{-1}\right],\qquad
+C_{y,j}=\mathbb{E}_{q(\lambda_{R,k,j})}\left[\lambda_{R,k,j}^{-1}\right],
+\label{eq:chap3_precision_weight}
+\end{equation}
+并令
+\begin{equation}
+C_x=\operatorname{diag}(C_{x,1},\ldots,C_{x,n}),\qquad
+C_y=\operatorname{diag}(C_{y,1},\ldots,C_{y,m}).
+\label{eq:chap3_precision_matrix}
+\end{equation}
+则 $\xi_{k|k-1}$ 坐标更新中与 $\xi_{k|k-1}$ 有关的部分可写为
+\begin{equation}
+\begin{split}
+\log q^*(\xi_{k|k-1})
+&=
+-\frac{1}{2}\xi_{k|k-1}^\top B_x^{-\top}C_xB_x^{-1}\xi_{k|k-1}\\
+&\quad
+-\frac{1}{2}(z_k-H_k\xi_{k|k-1})^\top
+B_y^{-\top}C_yB_y^{-1}(z_k-H_k\xi_{k|k-1})
++\mathrm{const}.
+\end{split}
+\label{eq:chap3_q_xi_quadratic}
+\end{equation}
+对逆 Gamma 分布有 $\mathbb{E}[\lambda^{-1}]=a/b$，故得到学生 $t$ 参数化下的权重表达式
+\begin{equation}
+C_{x,i}
+=
+\frac{\nu_{Q,i}+1}
+{\nu_{Q,i}\tau_{Q,i}^{2}+\mathbb{E}_{q(\xi_{k|k-1})}[e_{x,i}^{2}]},
+\qquad
+C_{y,j}
+=
+\frac{\nu_{R,j}+1}
+{\nu_{R,j}\tau_{R,j}^{2}+\mathbb{E}_{q(\xi_{k|k-1})}[e_{y,j}^{2}]}.
+\label{eq:chap3_weight_student}
+\end{equation}
+
+由式~\eqref{eq:chap3_q_xi_quadratic} 可知，它们分别对过程侧白化误差和测量侧白化残差进行加权。由于 $C_x$ 和 $C_y$ 是协方差对角方差分量倒数的期望，其倒数对应滤波更新中的等效方差放大因子。因此等效协方差为
+\begin{equation}
+P_{1,k}=B_xC_x^{-1}B_x^\top,\qquad
+R_{1,k}=B_yC_y^{-1}B_y^\top.
+\label{eq:chap3_effective_cov}
+\end{equation}
+给定当前权重 $C_x,C_y$ 后，$q^*(\xi_{k|k-1})$ 仍为高斯分布。由式~\eqref{eq:chap3_q_xi_quadratic} 配方可得其均值$\mu_k=\Sigma_kH_k^\top R_{1,k}^{-1}z_k$，方差$\Sigma_k
+=
+\left(P_{1,k}^{-1}+H_k^\top R_{1,k}^{-1}H_k\right)^{-1}$。
+
+利用矩阵求逆引理，写成卡尔曼型形式：
+\begin{align}
+    K_k&=P_{1,k}H_k^\top
+\left(H_kP_{1,k}H_k^\top+R_{1,k}\right)^{-1},
+\label{eq:chap3_vb_gain}\\
+\Delta\xi_k&
+=\mu_k=K_kz_k.
+\label{eq:chap3_delta_xi}
+\end{align}
+李群状态通过指数映射回缩：
+\begin{equation}
+\hat X_{k|k}
+=\hat X_{k|k-1}\exp\left(-(\Delta\xi_k)^\wedge\right).
+\label{eq:chap3_retraction}
+\end{equation}
+式~\eqref{eq:chap3_retraction} 中的负号与左不变误差定义保持一致。
+协方差更新为：
+\begin{equation}
+P_{k|k}
+=
+\left(\mathrm{I}-K_kH_k\right)P_{1,k}
+\left(\mathrm{I}-K_kH_k\right)^\top
++K_kR_{1,k}K_k^\top,
+\label{eq:chap3_joseph}
+\end{equation}
+
+
+综上，基于李群的变分滤波器可概括为算法~\ref{alg:vbikf}。
+
+\begin{algorithm}
+\caption{基于李群的变分滤波器}\label{alg:vbikf}
+
+选取初始值 $\hat{X}_{0|0}\in \mathrm{G}$ 和
+$P_{0|0}\in\mathbb{R}^{n\times n}=\mathrm{Cov}(\xi_{0|0})$；
+给定最大变分迭代次数 $N_{\max}$、收敛阈值 $\varepsilon$，
+以及超参数 $\nu_{Q,i},\tau_{Q,i}^{2},\nu_{R,j},\tau_{R,j}^{2}$；
+
+时间更新：
+
+$\hat X_{k|k-1}=f(\hat X_{k-1|k-1},u_k)$
+
+由已知误差传播模型给定 $F_k$，并令
+
+$P_{k|k-1}=F_kP_{k-1|k-1}F_k^\top+\bar{Q}_k$
+
+测量更新：
+
+计算各传感器左不变新息 $z_k^i$，并堆叠得到 $z_k$；
+由已知观测模型给定 $H_k^i$，并堆叠得到 $H_k$；
+
+构造整体测量协方差 $\bar R_k$，满足式~\eqref{eq:chap3_stacked_R}；
+
+计算 Cholesky 因子
+
+$B_xB_x^\top=P_{k|k-1},\qquad B_yB_y^\top=\bar R_k$
+
+初始化
+
+$\Delta\xi_k^{(0)}=0,\qquad C_x^{(0)}=\mathrm{I},\qquad
+C_y^{(0)}=\mathrm{I},\qquad s=0,\qquad r_k^{(0)}=+\infty$
+
+变分迭代：
+
+\While{$s<N_{\max}$ 且 $r_k^{(s)}>\varepsilon$}{
+令 $s=s+1$；
+
+计算白化残差
+
+$e_x^{(s)}=-B_x^{-1}\Delta\xi_k^{(s-1)},\qquad
+e_y^{(s)}=B_y^{-1}(z_k-H_k\Delta\xi_k^{(s-1)})$
+
+根据式~\eqref{eq:chap3_weight_student} 更新精度权重
+
+$C_x^{(s)}=\operatorname{diag}(C_{x,1}^{(s)},\ldots,C_{x,n}^{(s)}),
+\qquad
+C_y^{(s)}=\operatorname{diag}(C_{y,1}^{(s)},\ldots,C_{y,m}^{(s)})$
+
+构造等效协方差
+
+$P_{1,k}^{(s)}=B_x(C_x^{(s)})^{-1}B_x^\top,\qquad
+R_{1,k}^{(s)}=B_y(C_y^{(s)})^{-1}B_y^\top$
+
+计算
+
+$K_k^{(s)}=P_{1,k}^{(s)}H_k^\top
+\left(H_kP_{1,k}^{(s)}H_k^\top+R_{1,k}^{(s)}\right)^{-1}$
+
+更新
+
+$\Delta\xi_k^{(s)}=K_k^{(s)}z_k$
+
+计算迭代残差
+
+$r_k^{(s)}=\|\Delta\xi_k^{(s)}-\Delta\xi_k^{(s-1)}\|$
+}
+
+令最终增量为 $\Delta\xi_k=\Delta\xi_k^{(s)}$；
+
+状态回缩：
+
+$\hat X_{k|k}=\hat X_{k|k-1}\exp\left(-(\Delta\xi_k)^\wedge\right)$
+
+协方差更新：
+
+$P_{k|k}
+=
+(\mathrm{I}-K_k^{(s)}H_k)P_{1,k}^{(s)}
+(\mathrm{I}-K_k^{(s)}H_k)^\top
++K_k^{(s)}R_{1,k}^{(s)}(K_k^{(s)})^\top$
+
+\end{algorithm}
+
+\section{收敛性分析}
+
+
+
+由变分贝叶斯理论可知，任意近似分布 $q$ 满足
+\begin{equation}
+\log p(z_k)
+=\mathcal{L}(q)
++\operatorname{KL}\left(q(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k})
+\|p(\xi_{k|k-1},\lambda_{Q,k},\lambda_{R,k}\mid z_k)\right),
+\label{eq:chap3_elbo_decomposition}
+\end{equation}
+其中 $\operatorname{KL}(\cdot\|\cdot)$ 为 Kullback--Leibler 散度。由于 KL 散度非负，$\mathcal L(q)$ 是对数证据 $\log p(z_k)$ 的下界。
+
+在平均场分解~\eqref{eq:chap3_mean_field} 下，式~\eqref{eq:chap3_coordinate_update} 给出了单个因子的坐标更新形式。该更新等价于在固定其他因子时最大化 $\mathcal L(q)$，因此若第 $s$ 次迭代后的变分分布记为 $q^{(s)}$，则有
+\begin{equation}
+\mathcal L(q^{(s+1)})\geq \mathcal L(q^{(s)}).
+\label{eq:chap3_elbo_monotone}
+\end{equation}
+由式~\eqref{eq:chap3_elbo_decomposition} 和 KL 散度非负性可直接得到
+\begin{equation}
+\mathcal L(q)\leq \log p(z_k).
+\end{equation}
+因此，对于固定时刻 $k$ 的观测 $z_k$，$\log p(z_k)$ 是与变分分布 $q$ 无关的常数，ELBO 序列存在上界。再结合坐标更新带来的单调性~\eqref{eq:chap3_elbo_monotone}，由单调有界收敛原理可知，变分迭代产生的 ELBO 序列收敛。
+
+需要注意的是，ELBO 收敛并不必然意味着得到全局最优后验。由于平均场近似和线性化近似的存在，算法一般收敛到当前线性化点附近的局部驻点。对于滤波问题而言，本节结论主要说明每个采样时刻内的变分坐标更新具有单调改进性，不会在迭代过程中出现无界振荡。等效协方差在残差变化下的具体调节规律将在下一节单独分析。
+
+
+\section{协方差自适应机制分析}
+
+上一节说明了每个采样时刻内 VB 坐标更新的单调性。本节进一步分析变分权重如何影响滤波中实际使用的等效协方差。这里的等效协方差指式~\eqref{eq:chap3_effective_cov} 中的 $P_{1,k}$ 和 $R_{1,k}$，它们分别由预测协方差 $P_{k|k-1}$ 和整体测量协方差 $\bar R_k$ 经变分权重修正得到。
+
+沿用式~\eqref{e_x} 中的白化残差 $e_x$ 和 $e_y$。为了描述第 $k$ 个采样时刻各方向残差的大小，定义其变分二阶矩为
+\begin{equation}
+s_{x,i,k}=\mathbb{E}_{q}[e_{x,i,k}^{2}],\qquad
+s_{y,j,k}=\mathbb{E}_{q}[e_{y,j,k}^{2}],
+\end{equation}
+其中 $s_{x,i,k}$ 描述过程侧第 $i$ 个白化方向的预测误差强度，$s_{y,j,k}$ 描述测量侧第 $j$ 个白化方向的观测残差强度。在名义协方差与残差统计匹配时，白化残差的二阶矩应接近 $1$；若某一方向的二阶矩明显大于 $1$，则说明该方向的不确定性被低估。
+
+由式~\eqref{eq:chap3_weight_student} 可知，进入二次型的不是协方差本身，而是精度权重 $C_{x,i}$ 和 $C_{y,j}$。为了直接描述协方差被放大或缩小的程度，将精度权重的倒数记为等效方差放大因子：
+\begin{equation}
+\gamma_{x,i,k}=C_{x,i,k}^{-1}
+=
+\frac{\nu_{Q,i}\tau_{Q,i}^{2}+s_{x,i,k}}
+{\nu_{Q,i}+1},
+\qquad
+\gamma_{y,j,k}=C_{y,j,k}^{-1}
+=
+\frac{\nu_{R,j}\tau_{R,j}^{2}+s_{y,j,k}}
+{\nu_{R,j}+1}.
+\label{eq:chap3_cov_scale_factor}
+\end{equation}
+这里 $\gamma_{x,i,k}$ 和 $\gamma_{y,j,k}$ 不是新的随机变量，而是对已有变分精度权重 $C_{x,i,k}$、$C_{y,j,k}$ 的等价改写。由式~\eqref{eq:chap3_effective_cov}，令
+\begin{equation}
+\Gamma_{x,k}=\operatorname{diag}(\gamma_{x,1,k},\ldots,\gamma_{x,n,k}),\qquad
+\Gamma_{y,k}=\operatorname{diag}(\gamma_{y,1,k},\ldots,\gamma_{y,m,k}),
+\end{equation}
+则等效协方差可写为
+\begin{equation}
+P_{1,k}=B_x\Gamma_{x,k}B_x^\top,\qquad
+R_{1,k}=B_y\Gamma_{y,k}B_y^\top,
+\label{eq:chap3_gamma_cov}
+\end{equation}
+也就是说，VB 更新是在 $B_x$ 和 $B_y$ 所确定的白化基底下，逐方向调整协方差尺度。
+
+\begin{prop}[等效协方差的残差响应]\label{prop:chap3_cov_monotonicity}
+设 $\nu_{Q,i}>0$、$\nu_{R,j}>0$，且 $\tau_{Q,i}^2>0$、$\tau_{R,j}^2>0$。则等效方差放大因子 $\gamma_{x,i,k}$ 关于过程侧白化残差二阶矩 $s_{x,i,k}$ 严格单调递增，$\gamma_{y,j,k}$ 关于测量侧白化残差二阶矩 $s_{y,j,k}$ 严格单调递增，并且
+\begin{equation}
+\frac{\partial \gamma_{x,i,k}}{\partial s_{x,i,k}}
+=\frac{1}{\nu_{Q,i}+1},\qquad
+\frac{\partial \gamma_{y,j,k}}{\partial s_{y,j,k}}
+=\frac{1}{\nu_{R,j}+1}.
+\end{equation}
+\end{prop}
+
+\begin{proof}
+由式~\eqref{eq:chap3_cov_scale_factor} 可知，$\gamma_{x,i,k}$ 和 $\gamma_{y,j,k}$ 分别是 $s_{x,i,k}$ 和 $s_{y,j,k}$ 的一次函数。由于 $\nu_{Q,i}+1>0$、$\nu_{R,j}+1>0$，故二者关于对应残差二阶矩严格单调递增，偏导数如上式所示。
+\end{proof}
+
+命题~\ref{prop:chap3_cov_monotonicity} 表明，白化残差越大，对应方向的等效协方差越大。对于测量侧，$s_{y,j,k}$ 增大意味着第 $j$ 个测量方向的残差偏大，VB 更新会增大 $R_{1,k}$ 在该方向上的尺度，从而降低该测量方向对状态修正的影响；对于过程侧，$s_{x,i,k}$ 增大意味着预测误差在第 $i$ 个方向上偏大，VB 更新会增大 $P_{1,k}$ 在该方向上的尺度，从而降低对预测结果的信任。自由度 $\nu$ 控制这种调节的灵敏度：$\nu$ 越小，斜率 $1/(\nu+1)$ 越大；$\nu$ 越大，调节越弱，模型越接近固定协方差滤波。
+
+接下来讨论跨时刻运行时等效协方差的稳定水平。前文为简化记号把 Cholesky 因子写为 $B_x$ 和 $B_y$；在讨论随时间变化的极限时，将它们记为 $B_{x,k}$ 和 $B_{y,k}$。
+
+\begin{them}[定常残差统计下的等效协方差极限]\label{thm:chap3_cov_limit}
+若在稳态运行阶段有
+\begin{equation}
+s_{x,i,k}\rightarrow \sigma_{x,i}^{2},\qquad
+s_{y,j,k}\rightarrow \sigma_{y,j}^{2},
+\end{equation}
+且 $B_{x,k}\rightarrow B_x^*$、$B_{y,k}\rightarrow B_y^*$，自由度与尺度参数取固定有限正值，则
+\begin{equation}
+P_{1,k}\rightarrow B_x^*\Gamma_x^*(B_x^*)^\top,\qquad
+R_{1,k}\rightarrow B_y^*\Gamma_y^*(B_y^*)^\top,
+\end{equation}
+其中
+\begin{equation}
+\Gamma_x^*=\operatorname{diag}\left(
+\frac{\nu_{Q,1}\tau_{Q,1}^{2}+\sigma_{x,1}^{2}}{\nu_{Q,1}+1},
+\ldots,
+\frac{\nu_{Q,n}\tau_{Q,n}^{2}+\sigma_{x,n}^{2}}{\nu_{Q,n}+1}
+\right),
+\end{equation}
+\begin{equation}
+\Gamma_y^*=\operatorname{diag}\left(
+\frac{\nu_{R,1}\tau_{R,1}^{2}+\sigma_{y,1}^{2}}{\nu_{R,1}+1},
+\ldots,
+\frac{\nu_{R,m}\tau_{R,m}^{2}+\sigma_{y,m}^{2}}{\nu_{R,m}+1}
+\right).
+\end{equation}
+\end{them}
+
+\begin{proof}
+由式~\eqref{eq:chap3_cov_scale_factor} 可知，各维放大因子是残差二阶矩的连续函数。当 $s_{x,i,k}$ 和 $s_{y,j,k}$ 分别收敛到 $\sigma_{x,i}^{2}$ 和 $\sigma_{y,j}^{2}$ 时，$\Gamma_{x,k}$ 和 $\Gamma_{y,k}$ 分别收敛到 $\Gamma_x^*$ 和 $\Gamma_y^*$。再由矩阵乘法的连续性以及 $B_{x,k}\rightarrow B_x^*$、$B_{y,k}\rightarrow B_y^*$，可得 $P_{1,k}$ 和 $R_{1,k}$ 的极限表达式。
+\end{proof}
+
+定理~\ref{thm:chap3_cov_limit} 说明，一旦滤波进入残差统计相对稳定的阶段，等效协方差会趋向由稳态残差二阶矩决定的水平。这个结论不同于第 3.3 节的 ELBO 收敛性：第 3.3 节回答每个时刻内的变分迭代是否稳定，本节进一步说明稳定后的残差统计会把等效协方差调到什么水平。
+
+前面分析的是白化残差如何影响等效协方差。进一步，由第 3.2 节的卡尔曼型更新公式~\eqref{eq:chap3_vb_gain} 可知，状态修正还取决于 $P_{1,k}$ 和 $R_{1,k}$ 在增益公式中的相对大小。为了单独说明这种相对作用，考虑一种近似统一缩放情形：
+\begin{equation}
+P_{1,k}\approx \alpha_kP_{k|k-1},\qquad
+R_{1,k}\approx \beta_k\bar{R}_k,
+\end{equation}
+其中 $\alpha_k>0$ 表示过程侧等效协方差相对于预测协方差的整体放大比例，$\beta_k>0$ 表示测量侧等效协方差相对于堆叠测量协方差的整体放大比例。下述定理说明，在这种近似下，滤波增益主要取决于二者的相对比例。
+\begin{them}[双侧统一缩放下的相对增益性质]\label{thm:chap3_relative_gain}
+设
+\begin{equation}
+P_{1,k}=\alpha_kP_{k|k-1},\qquad
+R_{1,k}=\beta_k\bar{R}_k,
+\qquad \alpha_k>0,\ \beta_k>0.
+\end{equation}
+则卡尔曼增益可写为
+\begin{equation}
+\begin{split}
+K_k
+&=
+\alpha_kP_{k|k-1}H_k^\top
+\left(\alpha_kH_kP_{k|k-1}H_k^\top+\beta_k\bar{R}_k\right)^{-1} \\
+&=
+P_{k|k-1}H_k^\top
+\left(H_kP_{k|k-1}H_k^\top+\frac{\beta_k}{\alpha_k}\bar{R}_k\right)^{-1}.
+\end{split}
+\label{eq:chap3_ratio_gain}
+\end{equation}
+因此，在统一缩放近似下，滤波增益只由相对比例 $\rho_k=\beta_k/\alpha_k$ 决定；若 $\alpha_k$ 和 $\beta_k$ 同时乘以同一个正常数，则 $K_k$ 不变。
+\end{them}
+
+\begin{proof}
+将 $P_{1,k}=\alpha_kP_{k|k-1}$ 和 $R_{1,k}=\beta_k\bar{R}_k$ 代入式~\eqref{eq:chap3_vb_gain}，并从括号内提取公共因子 $\alpha_k$，即可得到式~\eqref{eq:chap3_ratio_gain}。该表达式只包含比值 $\beta_k/\alpha_k$，故统一缩放不会改变增益。
+\end{proof}
+
+为了直观表示相对比例的影响，在归一化标量情形下记
+\begin{equation}
+g(\rho)=\frac{1}{1+\rho},\qquad \rho=\frac{\beta}{\alpha}.
+\end{equation}
+图~\ref{fig:chap3_relative_gain} 展示了 $g(\rho)$ 随 $\rho$ 的变化趋势。
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.68\linewidth]{images/chapter3_relative_gain.pdf}
+    \caption{相对缩放比例对归一化增益的影响。$\rho=\beta/\alpha$ 表示测量侧协方差相对于过程侧协方差的放大比例，$g(\rho)$ 表示标量归一化情形下的增益变化。}
+    \label{fig:chap3_relative_gain}
+\end{figure}
+
+由图~\ref{fig:chap3_relative_gain} 可见，当 $\rho$ 增大时，测量侧协方差相对过程侧协方差更大，归一化增益下降，测量对状态修正的影响减弱；当 $\rho$ 减小时，滤波器相对更信任当前测量。实际系统中的 $C_x$ 和 $C_y$ 通常是逐维对角权重，而不是统一标量，因此这种抵消不一定精确发生。不过，定理~\ref{thm:chap3_relative_gain} 提示了一个重要设计原则：过程侧和测量侧的自适应机制不应只关注各自协方差的绝对变化，还应关注二者在观测子空间中的相对变化。实验设计中可以分别比较仅过程侧自适应、仅测量侧自适应和双侧自适应三种情形，以判断双侧 VB 是否带来了实际增益。
+
+综上，本文所提出的基于李群的变分滤波器可以看作一种兼具几何一致性和时变噪声自适应能力的滤波框架。后续实验部分将把该通用框架特化到四足机器人状态估计平台中，并与误差状态扩展卡尔曼滤波器（ESKF）、不变卡尔曼滤波器（IKF）以及过程侧、测量侧和双侧变分策略进行对比，通过 IKF\_\allowbreak PriorVB、IKF\_\allowbreak MeasVB 和 IKF\_\allowbreak DualVB 三种设置验证协方差自适应策略的有效性。

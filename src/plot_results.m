@@ -1,0 +1,32 @@
+function plot_results(time, p_before, p_true, o_before, o_true)
+    figure('Position', [100, 100, 800, 600]);
+    subplot(3, 2, 1);
+    plot(time, p_before(1, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, p_true(1, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Position - X'); xlabel('Time (s)'); ylabel('X (m)'); legend; grid on;
+    subplot(3, 2, 3);
+    plot(time, p_before(2, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, p_true(2, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Position - Y'); xlabel('Time (s)'); ylabel('Y (m)'); legend; grid on;
+    subplot(3, 2, 5);
+    plot(time, p_before(3, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, p_true(3, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Position - Z'); xlabel('Time (s)'); ylabel('Z (m)'); legend; grid on;
+    subplot(3, 2, 2);
+    plot(time, o_before(1, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, o_true(1, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Roll'); xlabel('Time (s)'); ylabel('deg'); legend; grid on;
+    subplot(3, 2, 4);
+    plot(time, o_before(2, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, o_true(2, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Pitch'); xlabel('Time (s)'); ylabel('deg'); legend; grid on;
+    subplot(3, 2, 6);
+    plot(time, o_before(3, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est'); hold on;
+    plot(time, o_true(3, :), 'r', 'LineWidth', 1.5, 'DisplayName', 'True');
+    title('Yaw'); xlabel('Time (s)'); ylabel('deg'); legend; grid on;
+    figure;
+    plot(p_true(1, :), p_true(2, :), 'r-', 'LineWidth', 1.5, 'DisplayName', 'True'); hold on;
+    plot(p_before(1, :), p_before(2, :), 'b', 'LineWidth', 1.5, 'DisplayName', 'Est');
+    title('2D Trajectory - XY Plane'); xlabel('X (m)'); ylabel('Y (m)');
+    axis equal; grid on; legend;
+end

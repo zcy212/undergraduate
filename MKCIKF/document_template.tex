@@ -1,0 +1,1001 @@
+\documentclass[journal]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts,amsthm}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{subfigure}
+\usepackage{textcomp}
+\usepackage{enumerate,paralist}
+\usepackage{mathrsfs} 
+\usepackage{setspace}
+\usepackage{nomencl}
+\usepackage{algpseudocode,algorithm}
+\usepackage{threeparttable}
+%\usepackage[margin=1in]{geometry}
+\makenomenclature
+\let\enumerate\compactenum
+\theoremstyle{definition}
+\newtheorem{theorem}{\bf Theorem}
+\newtheorem{lemma}{\bf Lemma}
+\newtheorem{remark}{\bf Remark}
+\newtheorem{prop}{\bf Proposition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{corollary}{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\renewcommand{\qedsymbol}{$\blacksquare$}
+\graphicspath{{Graphics/}}	
+\usepackage[colorlinks, linkcolor=black, anchorcolor=black, citecolor=black, urlcolor =black]{hyperref}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\usepackage{booktabs}
+
+\begin{document}
+	\title{MKCIKF: Multikernel Correntropy Invariant Kalman Filter for Localization of Legged Robot }
+	\maketitle
+	
+	
+    \begin{abstract}
+Nonlinear state estimation for legged robot localization is challenging under heavy-tailed noise caused by complex contact interactions and unstructured environments. Although the invariant Kalman filter (IKF) preserves the intrinsic system geometry through Lie group invariance, its estimation accuracy remains sensitive to such disturbances. This article proposes a \textbf{multikernel correntropy invariant Kalman filter (MKCIKF)}, which incorporates multikernel correntropy into the IKF framework to improve robustness against channel-specific outliers while maintaining geometric consistency.
+Results from biped robot simulations and quadruped robot experiments validate the proposed method. Compared with IKF, MKCIKF reduces the averaged orientation, position, and velocity RMSEs in biped simulations by \textbf{45.6\%}, \textbf{24.3\%}, and \textbf{24.6\%}, respectively. In quadruped experiments, it decreases the position ATE by \textbf{31.9\%} and \textbf{21.5\%} in two representative scenes and also improves orientation estimation accuracy. These results demonstrate the effectiveness of MKCIKF for robust legged-robot state estimation in challenging environments.
+\end{abstract}
+
+\def\abstractname{Note to Practitioners}
+\begin{abstract}
+In practical legged-robot localization, estimation accuracy is often degraded by heavy-tailed disturbances arising from foot--ground interactions, impacts, and other contact-related effects. Such disturbances are typically intermittent and channel-dependent, and therefore are not well handled by conventional Gaussian-based filters. The proposed multikernel correntropy-based invariant Kalman filter improves robustness to these localized outliers while preserving the geometric structure of the underlying Lie-group-based estimator. This makes the method particularly relevant for robots operating on uneven, deformable, or otherwise unstructured terrain, where contact conditions may change unexpectedly. From an implementation viewpoint, the proposed approach retains a filtering structure close to that of a standard invariant Kalman filter and introduces only moderate additional computation, making it suitable for real-time state-estimation pipelines in practice.
+\end{abstract}
+
+
+
+
+	\begin{IEEEkeywords}
+            Multikernel correntropy; Invariant Kalman filter; Non-Gaussian filtering; Lie groups.
+	\end{IEEEkeywords}
+	
+	
+        \section{Introduction}
+        \label{sec:intro}
+        Accurate state estimation is a fundamental requirement for autonomous systems, enabling reliable perception, control, and decision-making across a wide range of robotic platforms and localization systems~\cite{junior2022ekf}. Most classical state estimation methods rely on the assumption of Gaussian noise. However, this assumption is frequently violated in real-world scenarios, particularly in systems subject to complex environmental interactions~\cite{brown1997,julier2004}. In legged robot localization, heavy-tailed noise commonly arises from intermittent foot–ground contacts, slippage, impacts, and sensor degradation, leading to severe performance degradation of conventional Gaussian-based filters.
+
+        Numerous practical systems have demonstrated the detrimental effects of heavy-tailed noise. For instance, ocean exploration probes experience abrupt disturbances under harsh operating conditions~\cite{a2}, and dynamic tracking systems often fail in the presence of non-stationary impulsive noise~\cite{a1}. Similarly, quadruped robots traversing uneven terrain~\cite{a7} encounter irregular contact forces and leg slippage, which introduce large, sporadic disturbances into the sensing and dynamics models. These observations underscore the necessity of robust state estimation methods capable of handling non-Gaussian, heavy-tailed noise while maintaining high estimation accuracy.
+
+        Existing robust state estimation approaches for non-Gaussian systems can be broadly categorized into two classes. The first class focuses on explicit statistical modeling of non-Gaussian noise distributions~\cite{a13,a15,a16,kotecha2003}, enhancing robustness through probabilistic characterization~\cite{a18}. The second class adopts optimization-based formulations by designing robust cost functions that are resilient to outliers~\cite{a17,huber2011}. Among these, correntropy has emerged as a powerful local similarity measure for non-Gaussian signal processing, exhibiting superior robustness to impulsive noise compared to the conventional minimum mean square error criterion~\cite{a19}. Based on the maximum correntropy criterion (MCC), Chen \textit{et al.}~\cite{a9} developed a robust Kalman filtering framework by reformulating the linear regression problem. To address the matrix singularity issues in~\cite{a9}, a maximum \emph{a posteriori}-like utility function under MCC was proposed in~\cite{a20}, leading to the maximum correntropy unscented Kalman filter (MCUKF). Subsequently, Gauss--Newton and Levenberg--Marquardt optimization techniques were incorporated to mitigate linearization errors, resulting in an iterative MCUKF structure~\cite{a21}. Despite these advances, existing MCC-based filters still face challenges in handling multi-source non-Gaussian noise and unknown disturbances, particularly due to the sensitivity of kernel parameters~\cite{chen2014,Zhang2025AMCUKF}. To overcome these limitations, multikernel correntropy was introduced to extend MCC to vector spaces~\cite{b6}, and the corresponding multikernel maximum correntropy Kalman filter (MK-MCKF) was derived in~\cite{a22}. Further extensions enabled disturbance estimation and completed the multikernel filtering framework~\cite{b7}. Recent developments have also shown the potential of multikernel correntropy in inertial motion estimation and disturbance suppression tasks~\cite{Li2025MKCS}.
+
+        While MCC and multikernel MCC have proven effective for suppressing heavy-tailed noise, these methods are inherently formulated in Euclidean space. When applied to dynamical systems evolving on nonlinear manifolds, such formulations may lead to metric distortion and inconsistency. In contrast, the invariant Kalman filter (IKF)~\cite{a5,b1} operates directly on Lie groups and Lie algebras, providing a coordinate-free estimation framework that preserves the intrinsic geometric structure of the system. This geometric consistency significantly improves estimation performance in nonlinear systems such as legged robots~\cite{barfoot2024}. Nevertheless, existing IKF variants exhibit limited robustness under severe heavy-tailed noise. Empirical observations in practical legged robot systems indicate that noise propagation often exhibits distinct channel-specific patterns, where heavy-tailed contamination is predominantly localized to identifiable sensor channels rather than uniformly affecting all measurements. This characteristic is not explicitly addressed by conventional IKF formulations or single-kernel correntropy approaches, thereby motivating the integration of multikernel correntropy into the invariant filtering framework.
+ 
+        Building upon these observations and our prior work in \cite{b6,a22,b7}, we have established theoretical limitations of the IKF under heavy-tailed noise conditions. This paper proposes a multikernel correntropy approach for IKF. The contributions of this work are outlined as follows
+        \begin{itemize}
+        \item  
+        Based on the multikernel correntropy theory, the Lie group and Lie algebra, we propose a novel filtering framework that delivers robust performance in handling heavy-tailed noise.
+        \item  We present a convergence analysis of the MKCIKF fixed-point iterations, showing that its complexity is comparable to that of the IKF, and derive rigorous parameter selection guidelines.
+        \item  We conduct extensive experiments on two legged robotic platforms, including bipedal robot, and quadruped robot. The experimental results show that the performance of MKCIKF is better than the conventional IKF for orientation, position, and velocity. The code is online available at https://github.com/State-Estimation/MKCIKF-Matlab.       
+        \end{itemize}
+        
+        
+        The remainder of this paper is organized as follows. Section \ref{pre} outlines theoretical preliminaries. Section \ref{algo} derives the MKCIKF algorithm mathematically. Section \ref{sim} includes simulation experiments with bipedal robots, as well as tests with quadruped robots in real-world environments. Finally, the conclusion is given in Section \ref{con}.
+
+       \textit{Notations:}  
+The discrete-time index is denoted by \( k \in \mathbb{N} \). The a priori and a posteriori estimates of the state \( X_k \) are denoted by \( \hat{X}_{k|k-1} \) and \( \hat{X}_{k|k} \), respectively. An \( l \)-dimensional vector and an \( m \times n \) real matrix are denoted by \( \mathbb{R}^l \) and \( \mathbb{R}^{m \times n} \). A Gaussian distribution with mean \( \mu \) and covariance \( \Sigma \) is written as \( \mathcal{N}(\mu,\Sigma) \), and the expectation operator is denoted by \( \mathbb{E}(\cdot) \).  
+A matrix Lie group and its associated Lie algebra are denoted by \( \mathrm{G} \) and \( \mathfrak{g} \), respectively. The hat operator \( (\cdot)^\wedge : \mathbb{R}^{\mathrm{dim}\,\mathfrak{g}} \to \mathfrak{g} \) maps a vector to the corresponding Lie algebra element, and the exponential map is defined as \( \exp(\xi)=\exp_m(\xi^\wedge) \). The symbol \( \|\cdot\|_p \) denotes the vector \( p \)-norm or the induced matrix \( p \)-norm with \( p \geq 1 \). 
+%The Jacobian of a function \( f(x) \) with respect to \( x \) is denoted by \( \nabla_x f(x) \).
+
+        
+            
+
+    
+    \section{Preliminaries}
+    \label{pre}
+        \subsection{Multikernel Correntropy}
+        Correntropy is initially introduced to quantify the local similarity between two random variables. Given two random variables \(\small X,Y\in\mathbb{R}\) with joint distribution \(\small f_{XY}(x,y) \), where $x$ and $y$ represent the observed values of $X$ and $Y$ respectively. The correntropy $V(X,Y)$ can be expressed as
+        \begin{equation*}
+        \small
+            V(X,Y)=\mathbb{E}[\kappa (X,Y)]=\int \kappa(x,y)df_{XY}(x,y),
+        \end{equation*}
+        where  \(\small\kappa (x,y)\) is a shift-invariant Mercer kernel, which is commonly used as the Gaussian density function.
+        
+         The Multikernel Correntropy extends the concept of random variables $X,Y\in\mathbb{R}$ to random vectors $\mathcal{X},\mathcal{Y}\in\mathbb{R}^n$. This extension can be formulated as 
+        \begin{equation*}
+        \small
+                \mathcal{V}(\mathcal{X},\mathcal{Y})
+                =\sum^n_{i=1}\mathbb{E} [\overline{\kappa}(\mathcal{X}_i,\mathcal{Y}_i)] =\sum^n_{i=1}\int \overline{\kappa}(x_i,y_i)df_{\mathcal{X}_i\mathcal{Y}_i}(x_i,y_i)
+        \end{equation*}
+        with
+        \begin{equation*}
+        \small
+            \overline{\kappa}(x_i,y_i)=G_{\sigma_i}(e_i)=\sigma_i^2\exp(-\frac{e_i^2}{2\sigma_i^2})
+        \end{equation*}
+        where \(\small e_i=x_i-y_i\) is the $i$-th element of error vector, which quantifies the difference between the $i$-th components of the random vectors $\mathcal{X}$ and $\mathcal{Y}$, and $\sigma_i$ represents the $i$-th element of kernel bandwidth vector $\sigma=[\sigma_1,\sigma_2,\dots,\sigma_n]^\top$. In most practical situations, $f_{\mathcal{X}_i\mathcal{Y}_i}(x_i,y_i)$ is unknown, hence the correntropy can be estimated by the simple mean estimator
+        \begin{equation*}
+        \small
+            \mathcal{V}(\mathcal{X},\mathcal{Y})=\frac{1}{n}\sum^n_{i=1}G_{\sigma_i}(e_i)=\frac{1}{n}\sum^n_{i=1}\sigma_i^2\exp(-\frac{e_i^2}{2\sigma_i^2}).
+        \end{equation*}
+        \subsection{Invariant Kalman Filter}
+        \subsubsection{Matrix Lie Groups}     
+        
+        To define random variables on Lie groups, additive perturbations cannot be directly used since \(\small \mathrm{G} \) is not a vector space. Instead, $X\sim\mathcal{N}(\bar{X},P)$ on $\mathrm{G}$ is defined by
+        \begin{equation}
+X=\bar{X}\exp(\xi), \qquad \xi\sim\mathcal{N}(0,P),
+\label{eq:lie_gaussian}
+\end{equation}
+where $\bar{X}\in\mathrm{G}$ denotes the mean, $\xi\in\mathbb{R}^d$ is identified with the Lie algebra $\mathfrak{g}$, and $P$ is the covariance matrix. In this way, uncertainty is described in the tangent space and mapped onto the Lie group through the exponential map. As illustrated in Fig.~\ref{fig:lie}, the Lie algebra $\mathfrak{g}$ can be viewed as the tangent space at the identity element of the manifold $\mathrm{G}$, and the exponential map establishes a local correspondence between straight lines in $\mathfrak{g}$ and geodesics on $\mathrm{G}$.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.7\linewidth]{Graphics/lie.pdf}
+    \caption{The Lie algebra $\mathfrak{g}$ is the tangent space at the identity element $\epsilon$ of the Lie group manifold $\mathrm{G}$. Through the exponential map, any straight-line path $\lambda$ from the origin in $\mathfrak{g}$ corresponds to a geodesic $\exp(\lambda)$ on $\mathrm{G}$.}
+    \label{fig:lie}
+\end{figure}
+
+        
+        \subsubsection{IKF}
+        We briefly review the key definitions and update equations of the IKF. For detailed derivations and background, readers are referred to \cite{b1,a5}.
+        \begin{definition}[Left-Invariant Error]
+            Let $X_k\in\mathrm{G}\subset\mathbb{R}^{n\times n}$ denote the true state and $\hat{X}_k\in\mathrm{G}$ denote its estimate. The left-invariant estimation error is defined as 
+        \begin{equation}
+        \small
+            \delta X_k=X_k^{-1}\hat{X}_k.
+            \label{error}
+        \end{equation}
+        \end{definition}
+
+      \begin{definition}[Left-Invariant Innovation]
+Let $\hat{Y}_k^i$ and $Y_k^i$ denote the predicted and actual measurements of the 
+$i$-th sensor, respectively.  
+The corresponding innovation is defined as
+\begin{equation}
+z_k^i = \hat{X}_k^{-1} \left( Y_k^i - \hat{Y}_k^i \right),
+\end{equation}
+\end{definition}
+
+ \begin{theorem}[Lie Group Affine]
+             A function $f(X,u)$ is defined as Lie group affine if, for all $X_1,X_2\in \mathrm{G}$ and $u\in \mathbb{R}^n$, the function satisfies the following condition:
+            \begin{equation}
+            \small
+            f(X_1X_2,u)=f(X_1,u)f(\mathrm{I},u)^{-1}f(X_2,u).
+            \label{eq:f}
+        \end{equation}
+        \end{theorem}
+        \begin{proof}
+            The proof of this theorem can be found in existing work~\cite{b1}.
+        \end{proof}
+        
+        \begin{theorem}[Fundamental Property of the Invariant Filter]\label{thm2}
+             If $f(X,u)$ satisfies the Lie group affine property, then there exists a mapping $\mathrm{g}(\cdot)$ such that for all $X_1,X_2\in \mathrm{G}$ and $u\in \mathbb{R}^n$,
+            \begin{equation}
+            \small
+        f(X_1,u)^{-1}f(X_2,u)=\mathrm{g}(X_1^{-1}X_2,u).
+            \end{equation}
+        \end{theorem}
+        \begin{proof}
+            The proof of this theorem can be found in existing work~\cite{a5}.
+        \end{proof}
+        
+Consider the following process and multi-sensor measurement 
+models on the matrix Lie group
+\begin{equation}
+     \small
+     X_k = f(X_{k-1}, u_k)\exp(w_k), \label{state}\\
+ \end{equation}
+ \begin{equation}
+     \small
+     Y_k^{i} = X_k b^{i} + v_k^{i}, \quad i=1,\cdots,d.
+ \end{equation}
+where $f(\cdot)$ is a Lie-group-affine system function, $u_k\in\mathbb{R}^n$ is the known control input, $w_k\in\mathfrak{g}$ is the process noise modeled as $w_k\sim\mathcal{N}(0,Q_k)$, and $v_k^i$ is the zero-mean Gaussian white measurement noise of the $i$-th sensor with covariance $R_k^i$.
+Each sensor produces a vector-valued measurement through the action of the state $X_k$ on a known vector $b^i\in\mathbb{R}^n$, and the overall observation vector \( Y_k \in \mathbb{R}^{m} \) is formed by stacking all sensor outputs at time \( k \).
+
+\begin{remark}
+The structure of the measurement vectors $b^i$ depends on the sensing modality. In inertial sensing (e.g., IMU-based estimation), measurements often involve multiple state components, leading to dense $b^i$. In contrast, contact-based or legged-robot measurements may depend only on a subset of the state, resulting in sparse $b^i$. Therefore, the sparsity of $b^i$ is application dependent rather than intrinsic to the measurement model.
+\end{remark}
+
+       Applying the left-invariant error definition \eqref{error} to the process model \eqref{state} yields
+        \begin{equation}
+        \small
+        \begin{split}
+            \delta X_{k|k-1}=&[f(X_{k-1},u_k)\exp(w_k)]^{-1}f(\hat{X}_{k-1|k-1},u_k)\\
+            =&\exp(-w_k)f(X_{k-1},u_k)^{-1}f(\hat{X}_{k-1|k-1},u_k)\\
+            =&\exp(-w_k)\mathrm{g}(\delta X_{k-1|k-1},u_k).
+        \end{split}
+        \end{equation}
+        Let 
+        \begin{equation}
+            \small
+            \delta X_{k-1|k-1} = \exp(\xi_{k-1|k-1}), \quad \delta X_{k|k-1} = \exp(\xi_{k|k-1}),
+        \end{equation}
+        with \( \xi_{k|k-1},\xi_{k-1|k-1}\in \mathfrak{g}  \). By linearizing the invariant error propagation around the identity, there exists a matrix  \( F_k \in \mathbb{R}^{n \times n} \) such that
+        \begin{equation}
+        \small
+             \mathrm{g}(\exp(\xi), u_k) \approx \exp(F_k \xi).
+        \end{equation}
+        Using the first-order Baker-Campbell-Hausdorff (BCH) formula, one obtains the linearized dynamics
+\begin{equation}
+        \small
+            \xi_{k|k-1}=F_k\xi_{k-1|k-1}-w_k.
+            \label{eq:3}
+        \end{equation}
+
+        Accordingly, the IKF prediction step is
+\begin{equation}
+    \small
+    \begin{split}
+        \hat{X}_{k|k-1}&=f(\hat{X}_{k-1|k-1},u_k),\label{eq:est state}\\
+                P_{k|k-1}&=F_kP_{k-1|k-1}F_k^\top+Q_k,
+    \end{split}
+\end{equation}
+where the predicted state is propagated using the noise-free dynamics, while the covariance update accounts for the process noise through $Q_k$.
+
+        For the measurement update, the left-invariant innovation is linearized using the left-invariant error definition together with the first-order approximation $\delta X_{k|k-1}=\exp(\xi_{k|k-1}^\wedge)\approx \mathrm{I}+\xi_{k|k-1}^\wedge$. For the $i$-th sensor, the left-invariant innovation can be written as
+        \begin{equation}
+            \small
+            \begin{split}
+                z_k^i&=\hat{X}_{k|k-1}^{-1}(Y_k^i-\hat{X}_{k|k-1}b^i)\\
+                &=\hat{X}_{k|k-1}^{-1}(X_kb^i-\hat{X}_{k|k-1}b^i+v_k^i)\\
+                &=\delta X^{-1}_{k|k-1}b^i-b^i+\hat{X}_{k|k-1}^{-1}v_k^i\\
+                &\approx (\mathrm{I}-\xi_{k|k-1}^\wedge)b^i-b^i+\hat{X}_{k|k-1}^{-1}v_k^i\\
+                &=-\xi_{k|k-1}^\wedge b^i+\hat{X}_{k|k-1}^{-1}v_k^i.
+            \end{split}
+            \label{innovation}
+            \end{equation}
+Let $H^i_k\in\mathbb{R}^{n\times n}$ denote the matrix associated with the $i$-th sensor, defined such that for all $\xi\in\mathbb{R}^n$, $-\xi^\wedge b^i=H^i_k\xi$. Then the linearized innovation can be written as
+\begin{equation}
+\small
+    z^i_k=H_k^i \xi_{k|k-1}+q_k^i,\quad q_k^i=\hat{X}_{k|k-1}^{-1}v_k^i.
+\end{equation}
+Stacking all sensor innovations gives
+\begin{equation}
+    z_k=H_k \xi_{k|k-1}+q_k,
+\end{equation}
+where $z_k$, $H_k$, and $q_k$ are the stacked forms of $z_k^i$, $H_k^i$, and $q_k^i$, respectively. The transformed measurement noise covariance is
+\begin{equation}
+\small
+\begin{split}
+    R_k&=\mathbb{E}[q_kq_k^\top]\\
+&=
+\operatorname{diag}\!\Bigl(
+\hat{X}_{k|k-1}^{-1}R_k^1\hat{X}_{k|k-1}^{-\top},
+\dots,
+\hat{X}_{k|k-1}^{-1}R_k^d\hat{X}_{k|k-1}^{-\top}
+\Bigr),
+\end{split}
+\end{equation}
+where the block-diagonal structure follows from the independence of the sensor noises.
+             The detailed algorithm of the IKF is summarized in Algorithm  \ref{IKF}.
+\begin{remark}
+The matrices $F_k$ and $H_k$ characterize the first-order approximations of the invariant error propagation and the linearized innovation model in the Lie algebra, respectively. In this sense, $F_k$ plays a role similar to the state transition matrix, while $H_k$ serves as the corresponding observation matrix. Their specific forms depend on the adopted system and measurement models. In particular, under the measurement model considered here, $H_k$ is induced by the first-order action of the Lie algebra error on the measurement vectors $b^i$, and is therefore determined by the choice of $b^i$ and the associated sensing modality.
+\end{remark}
+        \begin{algorithm}
+            \small
+                \caption{IKF}\label{IKF}
+                \begin{algorithmic}[1]
+                    \item  Choose initial $\hat{X}_{0|0}\in \mathrm{G}$ and $P_{0|0}\in\mathbb{R}^{n\times n}=\mathrm{Cov}(\xi_{0|0})$;
+                    %\item Loop
+                    \item Propagation
+                    \item \(\hat{X}_{k|k-1}=f(\hat{X}_{k-1|k-1},u_k)\)
+                    \item \(P_{k|k-1}=F_kP_{k-1|k-1}F_k^\top+Q_k\)
+                    \item Measurement update
+                    \State Compute the stacked innovation $z_k$ and the corresponding observation matrix $H_k$;
+                    
+                    \State  \(K_k=P_{k|k-1}H_k^\top S_k^{-1}\)
+                    \State  \(S_k=H_kP_{k|k-1}H_k^\top+R_k\)
+                    \item \(P_{k|k}=[\mathrm{I}-K_kH_k]P_{k|k-1}\)
+                    \item \(\hat{X}_{k|k}=\hat{X}_{k|k-1}\exp(-(K_kz_k)^\wedge)\)
+                    %\item End Loop
+                \end{algorithmic}
+            \end{algorithm}
+        
+            
+
+            
+    \section{Algorithm Derivation}
+    \label{algo}
+    In this section, we first derive the MKCIKF and then analyze its convergence properties, computational complexity,  and parameter selection.
+        \subsection{Derivation of MKCIKF} 
+        
+
+To derive the proposed MKCIKF, we rewrite the prior error equation and the left-invariant innovation model in a unified linear form with respect to the Lie-algebra error state $\xi_{k|k-1}$, 
+        \begin{equation}
+        \small
+            \begin{bmatrix}
+            0\\
+            z_k
+            \end{bmatrix} =
+            \begin{bmatrix}
+            \mathrm{I}\\
+            H_k
+            \end{bmatrix}\xi_{k|k-1}+\nu_k.
+            \label{eq:model}
+        \end{equation}
+        where
+\(
+\nu_k=\begin{bmatrix}
+-\xi_{k|k-1}\\
+q_k
+\end{bmatrix}
+\) is the augmented noise vector, with $q_k\in\mathbb{R}^m$. Its covariance is
+        \begin{equation}
+        \small
+        \begin{split}
+            \mathbb{E}\begin{bmatrix}
+            \nu_k\nu_k^\top
+            \end{bmatrix}
+            &=\begin{bmatrix}
+            P_{k|k-1}&0\\
+            0&R_k
+            \end{bmatrix}\\
+            &=\begin{bmatrix}
+            B_{k|k-1,p}B^\top_{k|k-1,p}&0\\
+            0&B_rB^\top_r
+            \end{bmatrix}=B_kB^\top_k,
+        \end{split}
+        \end{equation} 
+        where $ B_k=\mathrm{blkdiag}(B_{k|k-1,p},B_r)$, with $B_{k|k-1,p}\in\mathbb{R}^{n\times n}$, $B_r\in\mathbb{R}^{m\times m}$, and $B_k\in\mathbb{R}^{l\times l}$, where $l=n+m$. Here, $B_{k|k-1,p}$ and $B_r$ are the Cholesky factors of the corresponding covariance blocks.
+        
+        Left-multiplying both sides of \eqref{eq:model} by $B_k^{-1}$ yields the whitened regression model
+        \begin{equation}
+        \small
+            D_k=W_k\xi_{k|k-1}+e_k
+            \label{whiten}
+        \end{equation}
+        where 
+        \(D_k=B^{-1}_k\begin{bmatrix}
+            0\\
+            z_k
+        \end{bmatrix}\),
+        \(W_k=B^{-1}_k\begin{bmatrix}
+                \mathrm{I}\\
+                H_k
+            \end{bmatrix}\), and 
+        \(
+        e_k=B^{-1}_k\nu_k
+        \). Since \(\mathbb{E}\begin{bmatrix}
+            e_ke^\top_k
+        \end{bmatrix}=\mathrm{I}\), the transformed noise $e_k$ is white. 
+\begin{remark}
+The whitened regression model is useful because it converts the coupled prior error and innovation terms into a unified linear form with whitened noise. This normalization removes the effect of heterogeneous covariance scaling across different components and places the augmented channels in a common metric. It also allows different channels to be treated in distinct ways in the subsequent design.
+\end{remark}
+       To enhance robustness, we adopt a multikernel correntropy (MKC)-based cost function, namely
+        \begin{equation}
+        \small
+            \mathcal{J}(\xi_{k|k-1})
+            =\sum^{l}_{i=1}G_{\sigma_i}(e_{k,i})
+            =\sum^{l}_{i=1}\sigma_i^2\exp(-\frac{(d_{k,i}-w_{k,i}\xi_{k|k-1})^2}{2\sigma_i^2}),
+            \label{111}
+        \end{equation}
+        where $d_{k,i}$ is the $i$-th row element of $D_k$, $w_{k,i}$ is the $i$-th row element of $W_k$, and $e_{k,i}=d_{k,i}-w_{k,i}\xi_{k|k-1}$.
+       The estimate is obtained by seeking a stationary point of $\mathcal{J}(\xi_{k|k-1})$, i.e.,
+        \begin{equation}
+        \small
+            \frac{\partial \mathcal{J}(\xi_{k|k-1})}{\partial\xi_{k|k-1}}=\sum^{l}_{i=1}G_{\sigma_i}(e_{k,i})w_{k,i}^\top(d_{k,i}-w_{k,i}\xi_{k|k-1})=0.
+            \label{partial}
+        \end{equation}
+        This yields 
+        \begin{equation}
+        \small
+        \begin{split}
+            \xi_{k|k-1}=&
+            \begin{pmatrix}
+                \sum^{l}_{i=1}\exp(-\frac{e_{k,i}^2}{2\sigma_i^2})w_{k,i}^\top w_{k,i}
+            \end{pmatrix}^{-1}\\
+            &\times
+            \begin{pmatrix}
+                \sum^{l}_{i=1}\exp(-\frac{e_{k,i}^2}{2\sigma_i^2})w_{k,i}^\top d_{k,i}
+            \end{pmatrix}.
+        \end{split}
+            \label{eq:5}
+        \end{equation}
+        Since $e_{k,i}=d_{k,i}-w_{k,i}\xi_{k|k-1}$, the stationary point is itself a fixed-point equation of $\xi_{k|k-1}$, which can be written as
+        \begin{equation}\label{eq:anl}
+        \small
+            \xi_{k|k-1}=f(\xi_{k|k-1})
+        \end{equation}
+        with
+        \begin{equation}
+        \small
+        \begin{split}
+            f(\xi_{k|k-1})=&
+            \begin{pmatrix}
+                \sum^{l}_{i=1}\exp(-\frac{e_{k,i}^2}{2\sigma_i^2})w_{k,i}^\top w_{k,i}
+            \end{pmatrix}^{-1}\\
+            &\times
+            \begin{pmatrix}
+                \sum^{l}_{i=1}\exp(-\frac{e_{k,i}^2}{2\sigma_i^2})w_{k,i}^\top d_{k,i}
+            \end{pmatrix}.
+        \end{split}    
+        \end{equation}
+         Accordingly, a fixed-point iteration can be constructed as
+        \begin{equation}
+        \small
+            \hat{\xi}_{k|k-1,t+1}=f(\hat{\xi}_{k|k-1,t}),
+            \label{iteration1}
+        \end{equation}
+       where \(\hat{\xi}_{k|k-1,t}\) denotes the estimate at the \(t\)-th iteration.
+       
+       For compactness, the fixed-point equation~\eqref{eq:5} can be rewritten in matrix form as
+        \begin{equation}
+        \small
+            \xi_{k|k-1}=(W_k^\top C_kW_k)^{-1}W_k^\top C_kD_k,
+            \label{eq:6}
+        \end{equation}
+        where 
+        \begin{equation}
+        \small
+            C_k=\begin{bmatrix}
+            C_{k,p}&0\\
+            0&C_{k,r} 
+        \end{bmatrix}\label{C_k}
+        \end{equation} with
+            \begin{align*}
+            C_{k,p}=&\mathrm{diag}
+            \begin{pmatrix}
+                \exp(-\frac{e_{k,1}^2}{2\sigma_1^2}),\ldots,\exp(-\frac{e_{k,n}^2}{2\sigma_n^2})
+            \end{pmatrix},\\
+            C_{k,r}=&\mathrm{diag}
+            \begin{pmatrix}
+                \exp(-\frac{e_{k,n+1}^2}{2\sigma_{n+1}^2}),\ldots,\exp(-\frac{e_{k,n+m}^2}{2\sigma_{n+m}^2})
+            \end{pmatrix}.
+        \end{align*}
+        Substituting the expression of $W_k$, we have
+        \begin{equation}
+        \small
+        \begin{split}
+            &(W_k^\top C_{k}W_k)^{-1}=\\
+            &[(B^{-1}_{k|k-1,p})^\top C_{k,p}B^{-1}_{k|k-1,p}+H_k^\top (B^{-1}_{r})^\top C_{k,r} B^{-1}_{r} H_k]^{-1}.
+        \end{split}
+        \end{equation}
+        By applying the matrix inversion lemma, we obtain
+        \begin{equation}
+        \small
+        \begin{split}
+             &(W_k^\top C_{k}W_k)^{-1}=\\
+             &B_{k|k-1,p} C^{-1}_{k,p}B_{k|k-1,p}^\top-B_{k|k-1,p} C^{-1}_{k,p}B_{k|k-1,p}^\top \\
+            &H_k^\top(B_{r} C_{k,r}^{-1}B_{r}^\top 
+            +H_k B_{k|k-1,p} C^{-1}_{k,p}B_{k|k-1,p}^\top H_k^\top )^{-1}H_k\\
+            &B_{k|k-1,p}C^{-1}_{k,p}B_{k|k-1,p}^\top.
+        \end{split}
+        \label{eq:7}
+        \end{equation}
+        Moreover, $ W_k^\top C_{k}D_k=H_k^\top (B^{-1}_{r})^\top C_{k,r} B^{-1}_{r}z_k$. 
+        Substituting the above two expressions into matrix-form fixed-point equation~\eqref{eq:6} leads to
+        \begin{equation}
+        \small
+            \xi_{k|k-1}=\overline{K}_kz_k
+        \end{equation}
+        where
+        \begin{equation}
+        \small           
+                \overline{K}_k=\overline{P}_{k|k-1}H_k^\top(H_k\overline{P}_{k|k-1}H_k^\top+\overline{R}_k)^{-1},
+        \end{equation}
+        with
+        \begin{equation}
+        \small
+            \overline{P}_{k|k-1}=B_{k|k-1,p}C_{k,p}^{-1}B_{k|k-1,p}^\top\,,\:\overline{R}_k=B_rC_{k,r}^{-1}B_r^\top.
+        \end{equation}
+        Therefore, corresponding to Lines 8-20 of Algorithm \ref{al2}, the posterior state estimate and covariance can be updated as
+            \begin{equation}
+                \small
+                \begin{split}
+                    \hat{X}_{k|k}&=\hat{X}_{k|k-1}\exp(-(\overline{K}_kz_k)^\wedge),\\
+            P_{k|k}&=(\mathrm{I}-\overline{K}_kH_k)P_{k|k-1}.
+                \end{split}
+            \end{equation}
+        The whole algorithm is summarized in Algorithm \ref{al2}.
+        \begin{algorithm}
+                \caption{MKCIKF}
+                \label{al2}
+                \begin{algorithmic}[1]
+                    \item \textbf{Step 1: Initialization}
+                    \item  Choose $\sigma_1,\sigma_2,\dots,\sigma_{n+m}$, maximum iteration number $m_{iter}$, and a threshold $\epsilon$;
+                    \item \textbf{Step 2: State Prediction}
+                    \item \(\hat{X}_{k|k-1}=f(\hat{X}_{k-1|k-1},u_k)\)
+                    \item \(P_{k|k-1}=F_kP_{k-1|k-1}F_k^\top+Q_k\)
+                    \item Obtain $B_{k|k-1,p}$ with $P_{k|k-1}=B_{k|k-1,p}B_{k|k-1,p}^\top$
+                    \item Obtain $B_{r}$ with $R_k=B_{r}B_{r}^\top$
+                    \item \textbf{Step 3: State Update}
+                    \item $\hat{X}_{k|k,0}=\hat{X}_{k|k-1}$, $t=1$
+                    \item Compute the stacked innovation $z_k$ and the corresponding observation matrix $H_k$;
+                    \item \textbf{while}\(\frac{\lVert \hat{X}_{k|k,t}-\hat{X}_{k|k,t-1}\rVert}{\lVert\hat{X}_{k|k,t}\rVert}>\epsilon\) and \(t\leq m_{iter}\) \textbf{do}
+                    \item \( e_{k,i,t}=d_{k,i}-w_{k,i}\xi_{k|k-1,t}\)
+                    \item 
+                    \( C_{k,p}=\mathrm{diag}
+            \begin{pmatrix}
+                \exp(-\frac{e_{k,1,t}^2}{2\sigma_1^2}),\ldots,\exp(-\frac{e_{k,n,t}^2}{2\sigma_n^2})
+            \end{pmatrix}\)
+                    \item\(C_{k,r}=\mathrm{diag}
+            \begin{pmatrix}
+                \exp(-\frac{e_{k,n+1,t}^2}{2\sigma_{n+1}^2}),\ldots,\exp(-\frac{e_{k,n+m,t}^2}{2\sigma_{n+m}^2})
+            \end{pmatrix}\)
+            \item \( \overline{P}_{k|k-1}=B_{k|k-1,p}C_{k,p}^{-1}B_{k|k-1,p}^\top\)
+                    \item \(\overline{R}_k=B_rC_{k,r}^{-1}B_r^\top \)
+                    \item \(\overline{K}_{k,t}=\overline{P}_{k|k-1}H_k^\top(H_k\overline{P}_{k|k-1}H_k^\top+\overline{R}_k)^{-1}\)
+                    \item \(\hat{X}_{k|k,t}=\hat{X}_{k|k-1}\exp(-(\overline{K}_{k,t}z_k)^\wedge)\)
+                    \item \(t=t+1\)
+                    \item \textbf{end while}
+                    \item \(P_{k|k}=[\mathrm{I}-\overline{K}_{k,t}H_k]P_{k|k-1}\)
+                \end{algorithmic}
+            \end{algorithm}
+        \subsection{Convergence Analysis and Computational Complexity  }
+The following proposition provides the convergence properties of the proposed fixed-point iteration, including the monotonic convergence of the objective sequence and the stationarity of the accumulation points.
+
+\begin{prop}
+For the cost function~\eqref{111} and the fixed-point iteration~\eqref{iteration1}, the sequence $\{\mathcal{J}(\hat{\xi}_{k|k-1,t})\}_{t\ge 0}$ is monotonically non-decreasing and convergent. Moreover, any accumulation point of $\{\hat{\xi}_{k|k-1,t}\}_{t\ge 0}$ is a stationary point of $\mathcal{J}(\xi_{k|k-1})$.
+\end{prop}
+
+\begin{proof}
+We first establish the monotonicity by introducing the equivalent Welsch-loss objective
+\begin{equation}
+    \small
+    \mathcal{L}(\xi_{k|k-1})
+:=\sum_{i=1}^{l}\rho_{\sigma_i}(e_{k,i}),
+\quad
+\rho_{\sigma_i}(e_{k,i})
+=\sigma_i^2(1-\exp(-\frac{e_{k,i}^2}{2\sigma_i^2})).
+\end{equation}
+Then
+\begin{equation}
+    \small
+    \mathcal{L}(\xi_{k|k-1})
+=\sum_{i=1}^{l}\sigma_i^2-\mathcal{J}(\xi_{k|k-1}),
+\end{equation}
+so minimizing $\mathcal{L}$ is equivalent to maximizing $\mathcal{J}$.
+
+For each \(i\), the Welsch loss admits the following equivalent representation by introducing an auxiliary weight variable \(\lambda_{k,i}\in(0,1]\):
+\begin{equation}
+    \small
+    \rho_{\sigma_i}(e_{k,i})
+=
+\min_{0<\lambda_{k,i}\le 1}
+\left[
+\frac{\lambda_{k,i}e_{k,i}^2}{2}
++\psi(\lambda_{k,i},\sigma_i)
+\right],
+\end{equation}
+where the dual penalty function $\psi(\lambda_{k,i},\sigma_i)$ absorbs the non-conjugate non-linearity
+\begin{equation}
+    \small
+    \psi(\lambda_{k,i},\sigma_i)
+=
+\sigma_i^2\bigl(\lambda_{k,i}\log\lambda_{k,i}-\lambda_{k,i}+1\bigr).
+\end{equation}
+Accordingly, define the augmented objective
+\begin{equation}
+    \small
+    \bar{\mathcal L}(\xi_{k|k-1},\lambda_k)
+=
+\sum_{i=1}^{l}
+\left[
+\frac{\lambda_{k,i}e_{k,i}^2}{2}
++\psi(\lambda_{k,i},\sigma_i)
+\right],
+\end{equation}
+where \(\lambda_{k}=[\lambda_{k,1},\dots,\lambda_{k,l}]^\top\), i.e., \(\lambda_{k,t}=[\lambda_{k,1,t},\dots,\lambda_{k,l,t}]^\top\).
+
+For fixed $\xi_{k|k-1}$, minimizing $\bar{\mathcal L}$ with respect to $\lambda_{k,i}$ gives $\lambda_{k,i}^{\star}
+=
+\exp\!\left(-\frac{e_{k,i}^2}{2\sigma_i^2}\right)$,
+which coincides with the diagonal entries of \(C_k\) in~\eqref{eq:6}.
+Let
+\begin{equation}
+    \small
+    \lambda_{k,t}
+=
+\arg\min_{\lambda_k}\bar{\mathcal L}(\hat{\xi}_{k|k-1,t},\lambda_k).
+\end{equation}
+Then
+\begin{equation}
+    \small
+    \mathcal{L}(\hat{\xi}_{k|k-1,t})
+=
+\bar{\mathcal L}(\hat{\xi}_{k|k-1,t},\lambda_{k,t}).
+\end{equation}
+
+Next, for fixed \(\lambda_{k,t}\), minimizing \(\bar{\mathcal L}(\xi_{k|k-1},\lambda_{k,t})\) with respect to \(\xi_{k|k-1}\) reduces to the weighted least-squares problem
+\(
+\min_{\xi_{k|k-1}} \frac{1}{2}\sum_{i=1}^{l}\lambda_{k,i,t} e_{k,i}^2,
+\)
+whose minimizer is exactly the fixed-point update in~\eqref{iteration1}.
+Hence
+\begin{equation}
+    \small
+    \bar{\mathcal L}(\hat{\xi}_{k|k-1,t+1},\lambda_{k,t})
+\le
+\bar{\mathcal L}(\hat{\xi}_{k|k-1,t},\lambda_{k,t}).
+\end{equation}
+Using the definition of $\mathcal L$ as the pointwise minimum of $\bar{\mathcal L}$, one obtains
+\begin{equation}
+    \small
+    \begin{split}
+        \mathcal L(\hat{\xi}_{k|k-1,t+1})
+&\le
+\bar{\mathcal L}(\hat{\xi}_{k|k-1,t+1},\lambda_{k,t})
+\\&\le
+\bar{\mathcal L}(\hat{\xi}_{k|k-1,t},\lambda_{k,t})
+=
+\mathcal L(\hat{\xi}_{k|k-1,t}).
+    \end{split}
+\end{equation}
+
+Therefore, $\{\mathcal L(\hat{\xi}_{k|k-1,t})\}_{t\ge0}$ is monotonically non-increasing. Since $\mathcal J(\xi_{k|k-1})
+=
+\sum_{i=1}^{l}\sigma_i^2-\mathcal L(\xi_{k|k-1}),$
+it follows that $\{\mathcal J(\hat{\xi}_{k|k-1,t})\}_{t\ge0}$ is monotonically non-decreasing. Moreover, $0\le \mathcal J(\xi_{k|k-1})\le \sum_{i=1}^{l}\sigma_i^2,$
+so the sequence $\{\mathcal J(\hat{\xi}_{k|k-1,t})\}_{t\ge0}$ is convergent.
+
+Finally, since each iteration alternately minimizes the surrogate function \(\bar{\mathcal L}\) with respect to \(\lambda_k\) and \(\xi_{k|k-1}\), standard majorization-minimization convergence results imply, under standard regularity conditions, that any accumulation point of \(\{\hat{\xi}_{k|k-1,t}\}_{t\ge0}\) is a stationary point of \(\mathcal L(\xi_{k|k-1})\). Since \(\mathcal L(\xi_{k|k-1})\) and \(\mathcal J(\xi_{k|k-1})\) differ only by the constant \(\sum_{i=1}^{l}\sigma_i^2\), they have the same stationary points. Therefore, any accumulation point of \(\{\hat{\xi}_{k|k-1,t}\}_{t\ge0}\) is also a stationary point of \(\mathcal J(\xi_{k|k-1})\). This completes the proof.
+\end{proof}
+
+
+
+
+
+
+
+
+
+
+
+
+        
+        The main computational complexity of MKCIKF is summarized in Table~\ref{tab:al2}. Let \(\overline{t}\) denote the average number of iterations of the while loop in Algorithm~\ref{al2}. The computational complexity of the MKCIKF can be written as
+        \begin{equation}
+        \small
+            \begin{split}
+                S_{our}=&[6n^3+2m^2n+n^2-nm-n+O(n^3)+O(m^3)]\\
+                &+\overline{t}[4n^3+4n^2m+4nm^2+2m^3+\frac{3}{2}n^2-nm\\
+                &+\frac{15}{2}n+7m+O(n^2)+O(m^3)].
+            \end{split}
+        \end{equation}
+        Similarly, we can obtain the complexity of the IKF in Algorithm \ref{IKF}, which is
+        \begin{equation}
+        \small
+        S_{IKF}=8n^3+4n^2m+6nm^2+\frac{5}{2}n^2-2nm-\frac{3}{2}n+O(m^3)+O(n^2).
+        \end{equation}
+        Therefore, the MKCIKF incurs a moderately higher computational complexity than the IKF because of the additional inner fixed-point iterations.
+
+        \begin{table}[htbp]
+            \centering
+            \caption{COMPUTATION COMPLEXITY OF ALGORITHM 2.}
+            \label{tab:al2}
+            \small
+            \begin{tabular}{p{1cm}p{3cm}p{3cm}}
+            
+            \hline
+            \hline
+                 Lines &Absolute value,  &exponentiation,   \\ 
+                &addition/subtraction&division, and Cholesky  \\
+                &and multiplication &decomposition\\
+                 \hline
+                 Line 4&$2n^2-n$&0\\
+                 Line 5&$4n^3-n^2$&0\\
+                 Line 6&0&$O(n^3)$\\
+                 Line 7&0&$O(m^3)$\\
+                 Line 12&$2n$&0\\
+                 Line 13&$3n$&$3n$\\
+                 Line 14&$3m$&$3m$\\
+                 Line 15&$2n^3$&$n$\\
+                 Line 16&$2m^3$&$m$\\
+                 Line 17&$4n^2m+4m^2n-3nm$&$O(m^3)$\\
+                 Line 18&$2n^3 + \frac{3}{2}n^2 + 2nm -\frac{3}{2} n$&$O(n^2)$\\
+                 Line 21&$2n^3+2m^2n-   nm$&0\\
+                 \hline
+                 \hline
+            \end{tabular}
+        
+        \end{table}
+ 
+       
+           \subsection{Parameter Selection}
+           \label{para}
+The kernel bandwidths ${{\sigma}} = [\sigma_1, \dots, \sigma_{n+m}]^\top$ are critical design parameters in the MKCIKF, as they directly control the strength of correntropy-induced reweighting and therefore have a significant influence on both estimation accuracy and robustness. In particular, the bandwidths determine how strongly heavy-tailed disturbances and outliers are suppressed in each state and measurement channel.
+
+
+
+
+\begin{remark}\label{theorem2}
+When $\sigma_i \to \infty \; (\forall i)$, the correntropy-induced weighting matrix $C_k$ approaches the identity matrix. 
+Consequently, the MKCIKF degenerates to the standard IKF under infinite bandwidth.
+\end{remark}
+
+\begin{remark}\label{theorem3}
+When $\sigma_i \to 0 \;(\forall i)$, the MKCIKF suffers from severe degeneracy and the RMSE increases rapidly. In this regime, the correntropy weights vanish for any nonzero residual, so that only near-zero errors contribute to the update and most measurements are effectively ignored. As a result, the objective behaves like an $\ell_0$-type selection mechanism and becomes highly nonconvex, which weakens the correction capability and leads to a rapid degradation of estimation performance.
+\end{remark}
+
+
+A practical strategy for bandwidth selection is to initialize the bandwidth with a relatively large value and gradually decrease it. At each step, the validation-set position RMSE is evaluated, since contact disturbances and model mismatch in legged-robot state estimation are more directly reflected in translational errors. The optimal bandwidth is selected near the turning point where the position RMSE stops decreasing and begins to increase.
+
+
+        
+        
+       \section{Simulations and Experiments}
+        \label{sim}
+   This section presents simulation and experimental results for evaluating the proposed MKCIKF in legged-robot navigation tasks. 
+
+
+        \subsection{Biped Robot Simulation}\label{biped}
+        
+        We test our algorithm on the Cassie-series biped robot for the orientation, pose, and velocity estimation by fusing the IMU information and kinematic data. The process model has \cite{hartley2020contact}
+        \begin{equation}
+        \small
+        (\frac{d}{dt}\hat{X}_k,\frac{d}{dt}\hat{\theta}_k)=(f_{\hat{\theta}_k,u_k}(\hat{X}_k),0_{6\times1}),
+        \end{equation}
+        where 
+        \begin{equation}
+        \small
+        {X}_k \triangleq \begin{bmatrix}
+        R_k&v_k&p_k&d_k\\
+        0_{1\times3}&1&0&0\\
+        0_{1\times3}&0&1&0\\
+        0_{1\times3}&0&0&1\end{bmatrix}, \quad \theta_k=\begin{bmatrix}
+        b_{k}^{g}\\
+        b_{k}^{a}
+        \end{bmatrix},
+        \label{process}
+        \end{equation}
+        including the orientation $R_k$, velocity $v_k$, position $p_k$, leg position $d_k$ (here we only demonstrate the single leg for ease of illustration), the gyroscope bias $b_{k}^{g}$,  and acceleration bias $b_{k}^{a}$. Moreover,
+        \begin{equation}\label{biped_fx}
+        \small
+        f_{\hat{\theta}_k,u_k}(\hat{X}_k) = \begin{bmatrix}
+        {R}_k(\tilde{\omega}_{k}-{b}_k^g)_{\times}&{R}_k(\tilde{a}_{k}-{b}_k^a)_{\times}+g&v_k&0_{3\times1}\\
+        {0}_{1,3} & 0 & 0 & 0 \\
+        {0}_{1,3} & 0 & 0 & 0 \\
+        {0}_{1,3} & 0 & 0 & 0
+        \end{bmatrix},
+        \end{equation}
+        where $\tilde{\omega}_{k}$ and $\tilde{a}_{k}$ are noisy gyroscope and accelerometer readings and $g$ is the gravity constant. We assume that the bipedal robot maintains one leg in contact with the ground, which gives
+        \begin{equation}
+        \small
+        {h}_p(\tilde{\alpha}_k)={R}_k^\top({d}_k-{p}_k)+{J}_v(\tilde{\alpha}_k) {w}_k^\alpha,
+        \label{measurement}
+        \end{equation}
+        where $\tilde{\alpha}_k \in \mathbb{R}^{14}$ is the noisy encoder measurements, ${h}_p(\tilde{\alpha}_k)$ is the relative position of the contact point with respect to the body obtained by forward-kinematics, ${J}_v(\tilde{\alpha}_k)$ denotes the corresponding Jacobian matrix. For implementation, $F_k$ is computed from the first-order linearization and discretization of the invariant error dynamics induced by the process model \eqref{biped_fx}, whereas $H_k$ is obtained from the linearization of the kinematic contact measurement \eqref{measurement} at the current estimate, with the corresponding Jacobian determined by the forward-kinematics model and the adopted sensor configuration. Discretizing the above equations obtains the discrete invariant Kalman filter (IKF), which consistently converges faster than the quaternion-based EKF, benefiting from the group affine property~\cite{hartley2020contact}. It is worth noting that the above dynamic equation assumes static foot contact, which may be violated in some agile and highly dynamic movements~\cite{yoon2023invariant}. Considering the potential foot slip, the related dynamic model should be rewritten as
+        \begin{equation}
+        \small
+        \dot{d}_k = R_k h_{R}(\tilde{\alpha}_k)(-w_{k}^{v}) + v_{slip,k},
+        \label{slipv}
+        \end{equation}
+        where $h_{R}(\tilde{\alpha}_k)$ denotes the measured orientation of the contact frame with respect to the IMU frame, $R_k h_{R}(\tilde{\alpha}_k)$ converts a vector from the contact frame to the world frame, and $v_{slip,k}$ is velocity noise caused by slippage. In simulation, we consider that $v_{slip}$ follows the following two situations:
+        \begin{itemize}
+        \item Case 1: $v_{slip,k} = \begin{cases}
+        0, \text{ with probability $1-\alpha$}\\
+        \mathcal{N}(0,\Sigma_{slip}), \text{ with probability $\alpha$}\
+        \end{cases}$
+        \item Case 2: $v_{slip,k} = \begin{cases}
+        0, k \in T_{static}\\
+        \lambda_k+\mathcal{N}(0,\Sigma_{small}), k \in T_{slip}
+        \end{cases}$
+        \end{itemize}
+        where Case 1 simulates an instantaneous foot slip with probability $\alpha$, Case 2 simulates a continuous slippery process at a specific time interval $k \in T_{slip}$, and is static at $k \in T_{slip}$.
+
+        In the simulation of Case 1, we configured $\alpha=0.005$ and $\Sigma_{slip}=\operatorname{diag}{[10,10,10]}$. In Case 2, we configured $\Sigma_{small}=0.5 \mathrm{I}_{3\times3}$ and $\lambda_k=[\lambda_{kx},\lambda_{ky},\lambda_{kz}]$ where $\lambda_{kx}=5\sin(20\pi(k_{off})$, $\lambda_{ky}=2\sin(20\pi(k_{off})$, and $\lambda_{kz}=2\sin(20\pi(k_{off})$. Here, $k_{off}=k-k_{s, int}$ represents the offset time relative to the initial slippage time. The slippage duration is set to be $T_{slip}=[3.6,3.7] \cup [5.7,5.8]$, with the right leg slipping during the first interval and the left leg during the second. We observed that the potential slippage was only related to the process model and only related to state $d_k$. Hence, in MKCIKF, we used $\sigma_p=[1000\mathrm{I}_{9\times 1},0.05\mathrm{I}_{6\times 1},1000\mathrm{I}_{6\times 1}]$ and $\sigma_r=[1000\mathrm{I}_{r\times 1}]$ according to Remark \ref{theorem2}, where $r=3$ or $r=6$ depending on the single stance or double stand phase of the robot. As for MCIKF, the unified kernel bandwith was used with $\sigma=5$ through trial and error.
+        \begin{table}[htbp]
+		\centering
+		\caption{RMSE comparison of IKF, MCIKF and MKCIKF in Case 1.}
+        \scalebox{0.75}{
+		\begin{tabular}{cccc}
+			\hline
+			\hline
+			\multirow{1}{*}{State} & \multirow{1}{*}{IKF} & \multirow{1}{*}{MCIKF}& \multirow{1}{*}{MKCIKF}\\
+			\hline
+			$\theta_e$ ($\deg$)                                     &[0.113,0.204,0.226]&{[0.103,0.205,0.213]}& 
+                {[0.072,0.070,0.155] }                   \\
+			$p_e$  (m)                                          &[0.021,0.053,0.059]& [0.021,0.066,0.070] &            {[0.014,0.025,0.056]  }                      \\
+			$v_e$   (m/s)                                          &[0.028,0.029,0.055] & [0.028,0.030,0.0646] &{[0.012,0.019,0.052]}   \\
+			\hline 
+			\hline                      
+		\end{tabular}}
+	 \label{cassie1}
+	\end{table}
+            \begin{table}[htbp]
+		\centering
+		\caption{RMSE comparison of IKF, MCIKF and MKCIKF in Case 2.}
+        \scalebox{0.75}{
+		\begin{tabular}{cccc}
+			\hline
+			\hline
+			\multirow{1}{*}{State} & \multirow{1}{*}{IKF} & \multirow{1}{*}{MCIKF}& \multirow{1}{*}{MKCIKF}\\
+			\hline
+			$\theta_e$ ($\deg$)                                     &[0.132,0.117,0.115]&{[0.112,0.116,0.118]} & 
+                {[0.053,0.029,0.114] }                  \\
+			$p_e$  (m)                                          &[0.016,0.012,0.041]& [0.016,0.025,0.056] &            {[0.007,0.014,0.039]  }                      \\
+			$v_e$   (m/s)                                          &[0.019,0.011,0.0445] & [0.019,0.013,0.0488] &{[0.006,0.009,0.0442]}   \\
+			\hline 
+			\hline                      
+		\end{tabular}}
+	 \label{cassie2}
+	\end{table}
+     \begin{figure}[!htp]
+    
+		\centering
+		\subfigure[Position error]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/case1perr.pdf}
+				\label{case1perr}
+			\end{minipage}%
+		}%
+		\subfigure[Velocity error]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/case1verr.pdf}
+				\label{case1verr}
+			\end{minipage}%
+		}% 
+		\caption{Position and velocity errors of IKF, MCIKF and MKCIKF in Case 1. The detailed experimental description is available at \cite{hartley2020contact}.}
+		\label{c1}
+	\end{figure}
+    \begin{figure}[!htp]
+            
+		\centering
+		\subfigure[Position error]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/case2perr.pdf}
+				\label{case2perr}
+			\end{minipage}%
+		}%
+		\subfigure[Velocity error]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/case2verr.pdf}
+				\label{case2verr}
+			\end{minipage}%
+		}% 
+		\caption{Position and velocity errors of IKF, MCIKF and MKCIKF in Case 2.  The detailed experimental description is available at \cite{hartley2020contact}.}
+		\label{c2}
+	\end{figure}
+    
+        We compared the performance of IKF, MKCIKF, and MCIKF under different cases, and the corresponding root mean squared errors (RMSEs) were summarized in Tables \ref{cassie1} and \ref{cassie2}. We found that the performance of MKCIKF was better than the conventional IKF and MCIKF for orientation $\theta$ (Euler angle), position $p$, and velocity $v$ in two different scenarios. We also visualized the position errors and velocity errors in Figs. \ref{c1} and \ref{c2}, where one found that the obvious position velocity errors were caused by the unknown slippage in the IKF and MCIKF but were avoided by the MKCIKF.
+
+      
+        \subsection{{Quadruped Robot Experiment}}
+        To evaluate the performance of proposed method, we conducted real-world experiments using the quadruped robot, Aliengo, as shown in Fig.~\ref{fig:quadruped_exp_shot}. The robot was equipped with an IMU and joint encoders. The ground-truth data of the robot was obtained using a motion capture system with a positional accuracy of approximately 0.1 mm. During the experiment, the robot followed a predefined trajectory in a trot gait to collect measurements. Two experimental scenes were designed as follows:
+        \begin{itemize}
+            \item Scene 1:  The quadruped robot moved across a deformable area (in Z direction), as shown in Fig.~\ref{fig:quadruped_exp_shot},  completing a 3 m trajectory in 15 s.
+             \item Scene 2: For long-distance evaluation,  the robot was subjected to external disturbances while following a square-shaped trajectory of 11 m in total length, as shown in Fig.~\ref{fig:quadruped_exp_shot},  and completed the task within 60 s.
+        \end{itemize}
+          \begin{figure}
+            \centering
+            \includegraphics[width=0.98\linewidth]{Graphics/exp_shot.pdf}
+            \caption{ Real-world experimental scenes of the quadruped robot Aliengo: (1) locomotion over a deformable surface and (2) motion under external forces.}
+            \label{fig:quadruped_exp_shot}
+        \end{figure}  
+        The process model, which follows the approach described in \cite{hartley2020contact}, has
+        \begin{equation}\label{quadurped_process}
+        \small
+        (\frac{d}{dt}\hat{X}_k,\frac{d}{dt}\hat{\theta}_k)=(f_{\hat{\theta}_k,u_k}(\hat{X}_k),0_{6\times1}),
+        \end{equation}
+        where 
+        \begin{equation}
+        \small
+        {X}_k \triangleq \begin{bmatrix}
+        R_k&v_k&p_k&d_{1,k}&d_{2,k}&d_{3,k}&d_{4,k}\\
+        0_{1\times3}&1&0&0&0&0&0\\
+        0_{1\times3}&0&1&0&0&0&0\\
+        0_{1\times3}&0&0&1&0&0&0\\
+        0_{1\times3}&0&0&0&1&0&0\\
+        0_{1\times3}&0&0&0&0&1&0\\
+        0_{1\times3}&0&0&0&0&0&1\\
+        \end{bmatrix},  \theta_k=\begin{bmatrix}
+        b_{k}^{g}\\
+        b_{k}^{a}
+        \end{bmatrix}
+        \label{process}
+        \end{equation}
+        including the orientation $R_k$, velocity $v_k$, position $p_k$, four leg position $d_{i,k}, i\in (1,\cdots,4)$, the gyroscope bias $b_{k}^{g}$,  and acceleration bias $b_{k}^{a}$. The form of $ f_{\hat{\theta}_k,u_k}(\hat{X}_k)$ is similar to \eqref{biped_fx}. The kinematics measurements from encoders follow
+        \begin{equation} 
+        \small
+        \label{quaderped_measurement}
+        {h}_p(\tilde{\alpha}_k)={R}_k^\top({d}_k-{p}_k)+{J}_v(\tilde{\alpha}_k) {w}_k^\alpha,
+        \end{equation}
+        where $\tilde{\alpha}_k $ denotes encoder's noise, ${h}_p(\tilde{\alpha}_k)$ is the relative position of the foot with respect to the main body, ${J}_v(\tilde{\alpha}_k)$ denotes the corresponding Jacobian matrix. As in the previous simulation, the matrices $F_k$ and $H_k$ are computed online from the invariant linearization of the process and measurement models, respectively. In this experiment, their explicit forms are determined by the quadruped process model \eqref{quadurped_process} and the contact-kinematic measurement model \eqref{quaderped_measurement}. Then, discretizing the above equations yields the discrete invariant Kalman filter (IKF). The detailed steps for this discretization and the implementation of the IKF can be found in \cite{hartley2020contact}.
+        
+   
+        In the quadruped experiments, the MKCIKF adopted the same bandwidth structure in both Scene 1 and Scene 2. Specifically, the bandwidth vector associated with the prior term was chosen as $\sigma_p=
+\left[
+1000\mathbf{1}_{9\times1},
+\delta_d\mathbf{1}_{12\times1},
+1000\mathbf{1}_{6\times1}
+\right]^\top$, where $\delta_d=0.027$ is the only effective tuning parameter in \(\sigma_p\). This choice is motivated by the fact that, in the quadruped experiments, the dominant model mismatch and contact-induced disturbances are mainly reflected in the leg-related states. Therefore, only these 12 components are assigned a relatively small bandwidth, whereas the remaining components use a large bandwidth of \(1000\), so that their behavior stays close to that of the standard IKF. With this design, large residuals associated with disturbed leg-related channels are more strongly downweighted under the multikernel correntropy criterion, thereby reducing their influence on the update step and improving robustness against contact anomalies and external disturbances.
+
+For comparison, the MCIKF baseline was implemented with a unified kernel bandwidth \(\sigma=5\), selected through trial and error. KalmanNet~\cite{revach2022kalmannet} was also implemented using the official architecture and evaluated on the same quadruped dataset as a representative learning-based baseline. The estimated trajectories of all methods are shown in Fig.~\ref{fig:quadruped_real} and Fig.~\ref{fig:quadruped_real_external}, while the corresponding absolute trajectory error (ATE)~\cite{6385773} for both position and orientation is summarized in Table~\ref{quadruped}.
+ \begin{figure}
+        \flushleft 
+        \includegraphics[width=1.0\linewidth]{Graphics/real_new.pdf}
+          \caption{Trajectory comparisons along the X, Y and Z directions  in  Scene 1. }
+          \label{fig:quadruped_real}
+        \end{figure}
+        
+        \begin{figure}
+        \centering 
+        \includegraphics[width=0.70\linewidth]{Graphics/real_exrternal.pdf}
+          \caption{ 3D trajectory comparisons in the real-world Scene 2 experiment. }
+          \label{fig:quadruped_real_external}
+        \end{figure}
+        
+         \begin{table}[htbp]
+		\centering
+		\caption{RMSE comparison of ESKF, IKF, MCIKF, KalmanNet and MKCIKF.}
+		\small
+        \setlength{\tabcolsep}{3pt}
+		\begin{tabular}{ccccccc}
+			\hline
+			\hline
+			\  &\multirow{1}{*}{RMSE}& \multirow{1}{*}{ESKF} & \multirow{1}{*}{IKF}& \multirow{1}{*}{MCIKF}& \multirow{1}{*}{KalmanNet} & \multirow{1}{*}{MKCIKF}\\
+			\hline
+             \multirow{2}{*}{Scene 1}         &  $p$ ($m$)       &  0.198               &0.138 & ${0.138} $     
+             &0.045 &0.091                \\
+                       & $\theta$ ($\deg$)       &  0.085     &0.081 &${0.080} $     
+                       &0.066
+                       & 0.076                 \\
+			\hline 
+              \multirow{2}{*}{Scene 2}           &   $p$ ($m$)    &  0.602               &0.400 &${0.399} $   & \textemdash&0.314                \\
+                       & $\theta$ ($\deg$)          &   0.232   &0.223 &${0.223} $    & \textemdash &0.197                 \\
+			\hline 
+			\hline  
+		\end{tabular}
+		\label{quadruped}
+	\end{table}
+In Scene 1, which corresponds to a short-duration sequence of 15 s, the robot traversed a deformable surface to emulate slippage along the \(Z\)-direction. As summarized in Table~\ref{quadruped}, MKCIKF outperforms ESKF, IKF, and MCIKF in both position and orientation estimation, with improvements of about \(52\%\), \(32\%\), and \(32\%\) in position accuracy, and about \(11\%\), \(6\%\), and \(5\%\) in orientation accuracy, respectively. In this short-duration sequence, KalmanNet also shows competitive accuracy.
+
+In Scene 2, which corresponds to a long-duration sequence of 60 s, the robot repeatedly contacted the ground under impact disturbances and external forces.  As reported in Table~\ref{quadruped}, MKCIKF still outperforms ESKF, IKF, and MCIKF, with improvements of about \(48\%\), \(22\%\), and \(21\%\) in position accuracy, and about \(15\%\), \(12\%\), and \(12\%\) in orientation accuracy, respectively. By comparison, KalmanNet exhibits larger deviation in the later stage of the sequence. For the square-shaped motion, the first quarter remains close to the ground truth, while drift can be observed from the second quarter onward and gradually accumulates over time.
+
+KalmanNet shows competitive performance in the short-duration scene, but becomes less consistent over the longer sequence under the present setting. This may be related to its relatively high computational demand, sensitivity to hyperparameter settings, and the dependence of learned gain prediction on training coverage of contact disturbances and motion patterns. Similar long-duration challenges have also been reported in recent learned or hybrid legged-robot state estimators~\cite{hohmeyer2025inekformer,li2026interactingmultiplemodelproprioceptive}. Overall, these results suggest that learned gain prediction can be effective for short-duration quadruped state estimation, but may require further adaptation for long-duration proprioceptive estimation under complex contact conditions.
+By contrast, MKCIKF provides the most consistent model-based performance across both scenes and maintains stable accuracy under slippage, impact disturbances, and external forces.
+
+
+In addition to the comparison with baseline methods, kernel bandwidth selection is further examined through tuning studies in Cassie-series biped robot simulations and quadruped robot experiments. In particular, the tuning is performed on the kernel bandwidths associated with the leg-related states, since the dominant model mismatch and contact-induced disturbances are mainly reflected in these channels. The total position RMSE is adopted as the evaluation metric, because such disturbances mainly affect the translational estimation through leg-contact inconsistencies and slippage. As shown in Figs.~\ref{rmse_1} and~\ref{rmse_2}, consistent empirical trends are observed across both platforms, which agree with the analysis in Sec.~\ref{para} regarding the influence of kernel bandwidths on estimation accuracy and robustness.
+
+
+\begin{figure}[!htp]
+    
+		\centering
+		\subfigure[Case 1]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/biped1.pdf}
+				\label{rmse_new1}
+			\end{minipage}%
+		}%
+		\subfigure[Case 2]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/biped2.pdf}
+				\label{rmse_new2}
+			\end{minipage}%
+		}% 
+		\caption{Total position RMSE variation of MKCIKF with different kernel bandwidths for biped robot simulations.}
+		\label{rmse_1}
+	\end{figure}
+\begin{figure}[!htp]
+    
+		\centering
+		\subfigure[Scene 1]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/quad1.pdf}
+				\label{rmse_n1}
+			\end{minipage}%
+		}%
+		\subfigure[Scene 2]{
+			\begin{minipage}[t]{0.5\linewidth}
+				\centering
+				\includegraphics[width=1\columnwidth]{Graphics/quad2.pdf}
+				\label{rmse_n2}
+			\end{minipage}%
+		}% 
+		\caption{Total position RMSE variation of MKCIKF with different kernel bandwidths for quadruped robot experiments.}
+		\label{rmse_2}
+	\end{figure}
+
+
+\section{Conclusion}
+\label{con}
+
+This paper presented a multikernel correntropy invariant Kalman filter (MKCIKF) for robust state estimation in legged robot localization under heavy-tailed noise. By integrating multikernel correntropy with the invariant Kalman filtering framework, the proposed method simultaneously preserves the intrinsic Lie group geometry of the system and enhances robustness against channel-specific non-Gaussian disturbances commonly encountered in real-world robotic applications. 
+A convergence analysis of the resulting fixed-point iterations was provided, showing that the MKCIKF maintains computational complexity comparable to the standard IKF while ensuring stable estimation behavior under appropriate kernel parameter settings. Extensive validation through simulations on a bipedal robot and real-world experiments on a quadruped robot demonstrated that the proposed approach consistently improves orientation, position, and velocity estimation accuracy in the presence of heavy-tailed noise.
+These results confirm that the MKCIKF offers a practical and effective solution for reliable localization of legged robots operating in unstructured and challenging environments. Future work will focus on extending the proposed multikernel filtering framework to vision-aided state estimation, where camera measurements are integrated to further enhance robustness against heavy-tailed noise arising from dynamic visual perception.
+
+
+        
+    \bibliographystyle{IEEEtran}
+    \bibliography{reference}
+        
+
+\end{document}
